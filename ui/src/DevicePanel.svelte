@@ -8,6 +8,7 @@
   import Pic from "./Pic.svelte";
   import Spark from "./Spark.svelte";
   import JoinStatus from "./JoinStatus.svelte";
+  import PairingHelp from "./PairingHelp.svelte";
   import SentMessages from "./SentMessages.svelte";
   let {device} = $props();
   let snap = $derived(live.snap);
@@ -47,6 +48,7 @@
   async function saveNote() {if (!editingNote) return; editingNote = false; if (noteDraft.trim() !== (device.note ?? "")) await act("note", {ieee: device.ieee, note: noteDraft}).catch(() => {})}
   async function saveTopic() {if (!editingTopic) return; editingTopic = false; if (topicDraft.trim() && topicDraft !== device.topic) await act("topic", {ieee: device.ieee, topic: topicDraft}).catch(() => {})}
   // every value with a description has the same small ⓘ; its line shows only when asked for
+  let resetHelp = $state(false);
   let helpOpen = $state(new Set());
   function toggleHelp(property) {const next = new Set(helpOpen); if (!next.delete(property)) next.add(property); helpOpen = next}
   const REPORT_LEVELS = [["normal", "Normal"], ["more", "More often"], ["most", "Most often"]];
@@ -114,6 +116,8 @@
       <div class="acts"><button class="pill primary" disabled={!snap.radio.up || joinReport?.outcome === "joining" && !joinReport?.failing} onclick={() => act("joinAgain", {ieee: device.ieee}).then(() => toast(`${device.name} answered`, null)).catch(() => {})}>{joinReport?.outcome === "joining" && !joinReport?.failing ? "Asking…" : "Try again now"}</button>{#if device.kind !== "router"}<span class="muted small">Press its button first to wake it.</span>{/if}</div>
       {#if device.kind !== "router"}<div class="kv move"><span class="k">Join again through</span><select class="text" value="" disabled={!snap.radio.up} onchange={event => {const via = event.currentTarget.value; event.currentTarget.value = ""; if (via) act("moveTo", {ieee: device.ieee, via}).catch(() => {})}}><option value="">Choose…</option>{#if device.parent && device.parent !== snap.stickIeee}<option value={snap.stickIeee}>The adapter</option>{/if}{#each plugs as plug (plug.ieee)}<option value={plug.ieee}>{plug.name}</option>{/each}</select></div>{/if}
       <span class="muted small">If that doesn't work: Remove and add again takes it off the network and out of the adapter, then opens joining. Reset it (usually hold its button 5 to 10 seconds until it blinks) and it joins from scratch.</span>
+      <button class="link" style="align-self:flex-start" aria-expanded={resetHelp} onclick={() => resetHelp = !resetHelp}>{resetHelp ? "Hide the steps" : "How do I reset mine?"}</button>
+      {#if resetHelp}<PairingHelp model={device.model ?? ""} title="Reset and pairing steps"/>{/if}
       <div class="acts"><button class="pill ghost" onclick={() => {const ieee = device.ieee, name = device.name; view.open = null; toast(`Starting ${name} again`, null, "info", () => act("startAgain", {ieee}).then(() => toast("Now reset it: hold its button until it blinks", null)).catch(() => {}))}}>Remove and add again</button></div>
     </div>{/if}
   {#if device.kind !== "router" && device.status === "accepted" && !stuck && (plugs.length || device.parent && device.parent !== snap.stickIeee)}

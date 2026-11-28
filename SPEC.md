@@ -156,7 +156,8 @@ Applied here:
 - Button turns into a ring counting down 4 minutes, with a Stop button.
 - **Beacon:** while open, the adapter and every listening router pulse with expanding rings on the map, and the header pill pulses too, so it's visible from any page. Click a router to stop it listening (replaces the "(All)" dropdown).
 - **Helper** under the countdown, always shown while open: "While this is on, any device nearby can join and is handed your network key, including a neighbour's. Turn it off once your device is in."
-- Panel text: "Put your device in pairing mode now. Usually: hold the button 5 seconds." Pulls the device-specific tip when known.
+- **1 Pairing mode:** "Make sure the device is in pairing mode, for example hold its button until it blinks. Many new devices start in pairing mode the first time they're powered on." No picture. "How do I put mine in pairing mode?" opens "What are you adding?": a search over every model the device library knows (dist/models.json, made at build time so nothing heavy loads at run time); picking one shows the Pairing notes from its page on zigbee2mqtt.io (GPL-3.0, written by owners), word for word with a credit and a link, kept in the data folder (refreshed monthly, the last copy used offline). No notes: the usual fallbacks and a link. A half-joined device's "Finish joining" card has the same steps under "How do I reset mine?".
+- **2 Force join through:** one button showing the choice; it opens a list (a sheet from the bottom on a phone): Anything (recommended), The adapter, then every router (plugged-in device that passes messages on), strongest signal first, each with its description or model and signal bars. One line under the button: only change it for a device you can't move.
 - Each new device appears live: "Found a device… Getting to know it… Ready. Name it?"
 
 ### 3.5 Groups

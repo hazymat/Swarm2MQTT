@@ -7,6 +7,7 @@ import mqtt from "mqtt";
 import {Aedes} from "aedes";
 import {checkIns, batteryDaysLeft, health, FALLBACK_OFFLINE} from "../health.js";
 import {payloadsFor, MqttBridge, SENT_KEPT} from "../mqtt.js";
+import {pairingSection, searchModels} from "../pairing.js";
 import {readZ2m, folderFiles, pickFiles} from "../importz2m.js";
 import {translate} from "../errors.js";
 import {App} from "../app.js";
@@ -180,4 +181,13 @@ test("a later join step means the earlier ones happened; a failure lands after t
   const watch = new JoinWatch(); watch.step("0x1", "endpoints");
   assert.ok(watch.reports.get("0x1")!.done.joined && watch.reports.get("0x1")!.done.secured);
   watch.failed("0x1", "asleep"); assert.equal(watch.reports.get("0x1")!.failing!.step, "identified");
+});
+
+test("pairing steps: the Pairing notes from a device page, and a model search over the whole library", () => {
+  const page = "# X\n<!-- Notes BEGIN -->\n## Notes\n\n### Pairing\nHold the button 5 s.\n\n#### Tip\nKeep it close.\n### Other\nNot this.\n<!-- Notes END -->\nGenerated";
+  assert.equal(pairingSection(page), "Hold the button 5 s.\n\n#### Tip\nKeep it close.");
+  assert.equal(pairingSection("## Notes\nNothing about it"), undefined);
+  const found = searchModels("sonoff valve");
+  assert.ok(found.some(row => row.model === "TRVZB"), "finds by make and words in the description");
+  assert.equal(searchModels("TRVZB")[0].model, "TRVZB", "an exact model comes first");
 });

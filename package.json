@@ -11,7 +11,7 @@
     "swarm2mqtt": "dist/main.js"
   },
   "scripts": {
-    "build": "tsc -p . && vite build ui",
+    "build": "tsc -p . && vite build ui && node scripts/models.mjs",
     "start": "node dist/main.js",
     "sim": "node dist/main.js --sim --data ./data-sim",
     "dev:ui": "vite ui",

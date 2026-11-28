@@ -5,6 +5,7 @@ import {extname, join, normalize} from "node:path";
 import {randomBytes} from "node:crypto";
 import {WebSocketServer, type WebSocket} from "ws";
 import type {App} from "./app.js";
+import {searchModels, pairingFor} from "./pairing.js";
 import {fetchZ2mBackup, folderFiles, pickFiles, readZ2m, writeZ2mFiles, type Z2mFiles} from "./importz2m.js";
 import type {StickConfig} from "./radio/herdsman.js";
 import {checkStick} from "./stickcheck.js";
@@ -96,6 +97,8 @@ async function command(app: App, name: string, args: any): Promise<unknown> {
     case "history": return app.store.history(args.ieee, args.key, args.since);
     case "topology": return app.store.linksAt(args.ts);
     case "linkHistory": return app.store.linkHistory(args.ieee);
+    case "modelSearch": return searchModels(String(args.text ?? ""));
+    case "pairing": return pairingFor(app.dataDir, String(args.model ?? ""));
     case "sent": return app.mqtt.sent.get(String(args.ieee)) ?? [];
     case "backups": return app.backups();
     case "backupNow": return app.backup("by-hand");
