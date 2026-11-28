@@ -148,7 +148,7 @@
  },
  "v0.1.29": {
   "assets": {
-   "swarm2mqtt-v0.1.29.tar.gz": 2
+   "swarm2mqtt-v0.1.29.tar.gz": 3
   },
   "prerelease": true,
   "published": "2026-11-27T18:45:07Z"
@@ -356,12 +356,61 @@
   "prerelease": true,
   "published": "2026-11-28T01:29:30Z"
  },
+ "v0.1.59": {
+  "assets": {
+   "swarm2mqtt-v0.1.59.tar.gz": 2
+  },
+  "prerelease": true,
+  "published": "2026-11-28T12:17:03Z"
+ },
  "v0.1.6": {
   "assets": {
    "swarm2mqtt-v0.1.6.tar.gz": 2
   },
   "prerelease": true,
   "published": "2026-11-27T13:44:57Z"
+ },
+ "v0.1.60": {
+  "assets": {
+   "swarm2mqtt-v0.1.60.tar.gz": 2
+  },
+  "prerelease": true,
+  "published": "2026-11-28T12:22:49Z"
+ },
+ "v0.1.61": {
+  "assets": {
+   "swarm2mqtt-v0.1.61.tar.gz": 2
+  },
+  "prerelease": true,
+  "published": "2026-11-28T12:25:05Z"
+ },
+ "v0.1.62": {
+  "assets": {
+   "swarm2mqtt-v0.1.62.tar.gz": 2
+  },
+  "prerelease": true,
+  "published": "2026-11-28T13:52:27Z"
+ },
+ "v0.1.63": {
+  "assets": {
+   "swarm2mqtt-v0.1.63.tar.gz": 2
+  },
+  "prerelease": true,
+  "published": "2026-11-28T13:57:05Z"
+ },
+ "v0.1.64": {
+  "assets": {
+   "swarm2mqtt-v0.1.64.tar.gz": 2
+  },
+  "prerelease": true,
+  "published": "2026-11-28T14:26:52Z"
+ },
+ "v0.1.65": {
+  "assets": {
+   "swarm2mqtt-v0.1.65.tar.gz": 2
+  },
+  "prerelease": true,
+  "published": "2026-11-28T18:20:09Z"
  },
  "v0.1.7": {
   "assets": {
