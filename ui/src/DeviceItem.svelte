@@ -57,7 +57,7 @@
 {#snippet tag()}{#if summary.kind === "heating"}<span class="tag" class:heat={summary.heating}>{#if summary.heating}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-3 2-4 2-7 2 1 3 3 3 3s1-3 0-7z" fill="currentColor"/></svg>Heating{:else}{summary.off ? "Off" : "Holding"}{/if}</span>
 {:else if summary.kind === "motion"}<span class="tag" class:motion={summary.on}>{#if summary.on}<i class="live"></i>{/if}{summary.on ? "Someone there" : "Nobody"}</span>{/if}{/snippet}
 
-<div id="dev-{device.ieee}" class="item {layout} {detail}" class:chosen={view.chosen.includes(device.ieee)} class:open={view.open === device.ieee} class:warn={health.status !== "ok"} style="--status:{STATUS_COLOUR[health.status]}" role="button" tabindex="0" onkeydown={event => {if (event.key === "Enter") onpick(device.ieee)}} onpointerdown={handlers.onpointerdown} onpointermove={handlers.onpointermove} onpointerup={handlers.onpointerup} onpointerleave={handlers.onpointerleave} oncontextmenu={handlers.oncontextmenu}>
+<div id="dev-{device.ieee}" class="item {layout} {detail}" class:chosen={view.chosen.includes(device.ieee)} class:open={view.open === device.ieee} class:warn={health.status !== "ok"} class:found={view.highlight.includes(device.ieee)} style="--status:{STATUS_COLOUR[health.status]}" role="button" tabindex="0" onkeydown={event => {if (event.key === "Enter") onpick(device.ieee)}} onpointerdown={handlers.onpointerdown} onpointermove={handlers.onpointermove} onpointerup={handlers.onpointerup} onpointerleave={handlers.onpointerleave} oncontextmenu={handlers.oncontextmenu}>
   {#if layout === "list" && !expanded}
     <Pic {device} size={38}/>
     <span class="main">{@render name()}<span class="sub">{#if health.status !== "ok" && health.reason}<span style="color:var(--status)">{health.reason}</span>{:else}{[subParts.join(" · "), show.includes("heard") ? ago(device.last_seen, view.now) : ""].filter(Boolean).join(" · ")}{/if}</span></span>
@@ -125,6 +125,8 @@
   .item{background:var(--glass);border:1px solid var(--glass-border);text-align:left;width:100%;min-width:0;touch-action:pan-y;cursor:pointer;outline-offset:2px}
   .item:hover,.item.open{background:var(--glass-hover)}
   .item.chosen{background:color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:inset 0 0 0 1.5px var(--active-border)}
+  .item.found{animation:found 1.5s ease-in-out 4;border-color:var(--peach)} /* just added: pulses a yellow border */
+  @keyframes found{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--peach) 60%,transparent)}}
   .item:global(.flash){animation:flash 1.2s ease-out}@keyframes flash{0%{box-shadow:0 0 0 3px var(--active-border)}100%{box-shadow:0 0 0 0 transparent}}
   .name{font-weight:500;font-size:15.5px;display:flex;align-items:center;gap:7px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .sub{color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}

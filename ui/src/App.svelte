@@ -17,6 +17,7 @@
   import {LATEST_ID} from "./whatsnew.js";
   import {call} from "./api.svelte.js";
   import ViewMenu from "./ViewMenu.svelte";
+  import {finishJoin} from "./join.js";
   let viewMenu = $state(false);
 
   const PAGES = {home: {label: "Home", icon: "home", tint: "var(--peach)"}, groups: {label: "Groups", icon: "groups", tint: "var(--mint)"}, activity: {label: "Activity", icon: "activity", tint: "var(--sky)"}, settings: {label: "Settings", icon: "settings", tint: "var(--lilac)"}};
@@ -40,7 +41,7 @@
   });
   function statusClick() {if (status?.page) go(status.page); else if (status?.open) {go("home"); view.open = status.open}}
   function keydown(event) {
-    if (event.key === "Escape") {if (view.chosen.length) {view.chosen = []; return} if (snap?.join.endsAt > view.now) {act("join", {seconds: 0}); return} if (view.open) {view.open = null; return} if (view.at) {view.at = null; view.compare = false; return}}
+    if (event.key === "Escape") {if (view.chosen.length) {view.chosen = []; return} if (snap?.join.endsAt > view.now) {finishJoin(); return} if (view.open) {view.open = null; return} if (view.at) {view.at = null; view.compare = false; return}}
     if (inField(event)) return;
     const mod = event.ctrlKey || event.metaKey;
     if (mod && event.key.toLowerCase() === "z" && !event.shiftKey) {event.preventDefault(); undo()}

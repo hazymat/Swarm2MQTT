@@ -2,6 +2,7 @@
 //   text  one plain line: what changed and where
 //   go    page for Show me; at  the element that pulses (no at: no Show me)
 export const WHATS_NEW = [
+  {id: 54, text: "Add devices is three steps with pictures: put it in pairing mode, choose what it joins through (Anywhere, the adapter, or a plug; tap i for which), then wait while it's found. After Accept you name it and say where it is. Finish closes joining, and each device you added pulses a yellow border in the list so you can see it.", go: "home"},
   {id: 53, text: "Joining: a device that's recognised and sending its readings counts as joined, so it no longer shows a Didn't finish joining card while it works fine. The steps never contradict each other: a later step ticked means the earlier ones are ticked too."},
   {id: 52, text: "Sent over MQTT: a message you've opened, or Show all values, stays open when the device sends its next message, instead of closing after a few seconds."},
   {id: 51, text: "A device's page on a computer no longer scrolls sideways: Now and On the device sit one above the other when the panel is too narrow for both. Scroll bars everywhere are thin and match the look, instead of the browser's grey ones."},

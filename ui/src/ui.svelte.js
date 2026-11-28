@@ -3,7 +3,7 @@ const read = (key, fallback) => {try {return JSON.parse(localStorage.getItem(key
 // how the device list looks, remembered on this device
 export const LIST_DEFAULTS = {layout: "list", detail: "compact", group: "needs", sort: "name", show: ["battery", "heard"], glance: false};
 const savedList = read("s2m-list", {});
-export const view = $state({list: Object.assign({}, LIST_DEFAULTS, savedList), page: location.hash.slice(2) || "home", open: null, chosen: [], at: null, compare: false, theme: read("s2m-theme", "glass"), hintsSeen: read("s2m-hints", []), navOrder: read("s2m-nav", ["home", "groups", "activity", "settings"]), search: "", now: Date.now(), wizard: false, whatsNew: false, whatsNewAll: false, updateLater: read("s2m-update-later", "")});
+export const view = $state({highlight: [], joinAdded: [], list: Object.assign({}, LIST_DEFAULTS, savedList), page: location.hash.slice(2) || "home", open: null, chosen: [], at: null, compare: false, theme: read("s2m-theme", "glass"), hintsSeen: read("s2m-hints", []), navOrder: read("s2m-nav", ["home", "groups", "activity", "settings"]), search: "", now: Date.now(), wizard: false, whatsNew: false, whatsNewAll: false, updateLater: read("s2m-update-later", "")});
 setInterval(() => {view.now = Date.now()}, 1000);
 export function go(page) {view.page = page; location.hash = "/" + page}
 export function save(key, value) {try {localStorage.setItem(key, JSON.stringify(value))} catch {}}
