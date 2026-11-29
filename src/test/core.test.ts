@@ -191,3 +191,11 @@ test("pairing steps: the Pairing notes from a device page, and a model search ov
   assert.ok(found.some(row => row.model === "TRVZB"), "finds by make and words in the description");
   assert.equal(searchModels("TRVZB")[0].model, "TRVZB", "an exact model comes first");
 });
+
+test("health: a device that left the network says so until it's heard again", () => {
+  const now = Date.now(), device = row({kind: "router", last_seen: now - 60e3, left_at: now - 30e3});
+  const left = health(device, now, () => undefined, () => true, () => "", [], 21, 10);
+  assert.equal(left.status, "bad"); assert.equal(left.online, false); assert.match(left.reason!, /left the network/);
+  device.last_seen = now - 5e3;
+  assert.equal(health(device, now, () => undefined, () => true, () => "", [], 21, 10).status, "ok", "heard after leaving: back to normal");
+});

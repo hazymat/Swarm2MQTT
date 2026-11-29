@@ -36,6 +36,8 @@ export function health(device: DeviceRow, now: number, parentOf: (ieee: string) 
   const result: Health = {online, status: "ok", checkIns: checks};
   if (typeof device.state.battery === "number") {const daysLeft = batteryDaysLeft(batteryPoints), percent = device.state.battery as number; result.battery = {percent, daysLeft, warn: daysLeft !== undefined ? daysLeft < batteryLeadDays : percent <= batteryPercent}}
   if (device.status === "waiting") {result.status = "waiting"; result.reason = "Waiting for you to accept or reject it"; return result}
+  // it said it was leaving and hasn't been heard since: not "fine until its check-in time runs out"
+  if (device.left_at && (device.last_seen ?? 0) <= device.left_at) {result.online = false; result.status = "bad"; result.reason = "It left the network. Reset it (usually hold its button until it blinks), then add it again."; result.fix = "left"; return result}
   // brought over or just joined and not heard yet: give it its own check-in time before calling it broken
   if (!device.last_seen && now - Math.max(device.added_at ?? 0, networkUpAt) < checks.offlineAfterMs) {
     result.status = "new";

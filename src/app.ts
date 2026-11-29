@@ -116,7 +116,7 @@ export class App extends EventEmitter {
     radio.on("route", (path, lastHopLqi) => this.routeSeen(path, lastHopLqi));
     radio.on("joined", ieee => this.onJoined(ieee));
     radio.on("interview", (ieee, status) => this.onInterview(ieee, status));
-    radio.on("left", ieee => {const device = this.store.device(ieee); if (device) this.log("warn", `${device.name} left the network.`, ieee)});
+    radio.on("left", ieee => {const device = this.store.device(ieee); if (!device) return; this.log("warn", `${device.name} left the network.`, ieee); this.applyDevice(ieee, {left_at: Date.now()}); this.availabilityChanged(this.store.device(ieee)!)}); // shown as left until it's heard again
     radio.on("permitJoin", seconds => {if (!seconds && this.joinEndsAt) this.log("info", "Joining closed."); this.joinEndsAt = seconds ? Date.now() + seconds * 1000 : 0; if (!seconds) this.joinFound = []; this.changed()});
     radio.start().then(() => {if (this.stick?.formNew) this.store.put("stick", Object.assign({}, this.stick, {formNew: undefined})); /* formed: from now on it never leaves its network by itself */ this.retryMs = 2000; this.attempts = 0; this.lastRadioError = undefined; this.syncDevices(); this.scheduleScan(60e3) /* let the network settle after a restart before asking routers who they hear */; this.pingRouters()}).catch(error => {const text = translate(String(error?.message ?? error)).text; this.lastRadioError = text; this.log("bad", text, undefined, [String(error?.stack ?? error)].concat(adapterLog.slice(-30)).join("\n")); this.retryRadio(); this.setRadioStatus({up: false, reason: "Can't connect to the Zigbee adapter", attempts: this.attempts, lastError: text, nextTry: Date.now() + this.retryDelay})});
   }
