@@ -297,6 +297,13 @@ export class HerdsmanRadio extends Radio {
   canUpdateFirmware(ieee: string) {return !!this.definitions.get(ieee)?.ota && !!this.controller?.getDeviceByIeeeAddr(ieee)?.endpoints.some((endpoint: any) => endpoint.supportsOutputCluster("genOta"))}
   reportable(ieee: string) {const device = this.controller?.getDeviceByIeeeAddr(ieee); if (!device) return []; const found: {endpoint: any; item: typeof REPORTABLE[number]}[] = []; for (const endpoint of device.endpoints) for (const item of REPORTABLE) if (endpoint.supportsInputCluster(item.cluster) && !found.some(other => other.item.name === item.name)) found.push({endpoint, item}); return found}
   canSetReporting(ieee: string) {return this.reportable(ieee).length > 0}
+  identifyEndpoint(ieee: string) {return this.controller?.getDeviceByIeeeAddr(ieee)?.endpoints.find((endpoint: any) => endpoint.supportsInputCluster("genIdentify"))}
+  canIdentify(ieee: string) {return !!this.identifyEndpoint(ieee)}
+  async identify(ieee: string, seconds: number) {
+    if (this.resting(ieee)) throw new Error("Not answering lately: giving it a rest");
+    const endpoint = this.identifyEndpoint(ieee); if (!endpoint) throw new Error("It can't blink or beep");
+    await endpoint.command("genIdentify", "identify", {identifytime: seconds}, {sendPolicy: "immediate"});
+  }
   // Normal = the device's own setup from the library (else a calm default); then each value is read back so the page shows what the device actually agreed to
   async setReporting(ieee: string, level: ReportLevel): Promise<Reporting[]> {
     const device = this.device(ieee), definition = this.definitions.get(ieee), coordinator = this.controller!.getDevicesByType("Coordinator")[0]?.getEndpoint(1), within = <T>(work: Promise<T>) => Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("No answer")), 20000))]);

@@ -66,6 +66,7 @@ async function command(app: App, name: string, args: any): Promise<unknown> {
     // remove it everywhere, then open joining for it to come back fresh
     case "startAgain": {const result = await app.removeDevice(args.ieee); await app.join(240); return result}
     case "join": return app.join(args.seconds, args.via);
+    case "identify": return app.identify(String(args.ieee), Number(args.seconds ?? 15));
     case "joinAgain": return app.joinAgain(String(args.ieee));
     case "rescan": return app.scanNow();
     case "groupCreate": return app.createGroup(args.name, args.members ?? []);

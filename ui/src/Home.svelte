@@ -63,6 +63,15 @@
   }
   let groupMenu = $state(false);
   async function addToGroup(id) {groupMenu = false; const list = view.chosen.slice(); view.chosen = []; if (id === "new") await act("groupCreate", {name: "New group", members: list}); else for (const ieee of list) await act("groupMember", {id, ieee})}
+  // Find it from the selection: everything chosen that can blink does, for 15 s
+  let findable = $derived(view.chosen.filter(ieee => devices.find(device => device.ieee === ieee)?.findable));
+  async function findChosen() {
+    const list = findable.slice(), results = await Promise.allSettled(list.map(ieee => call("identify", {ieee, seconds: 15}))), failed = list.filter((ieee, index) => results[index].status === "rejected").map(ieee => devices.find(device => device.ieee === ieee)?.name);
+    const asleep = list.filter((ieee, index) => results[index].value?.waiting).length, blinking = list.length - failed.length - asleep;
+    if (failed.length) toast(`Couldn't reach ${failed.join(", ")}, so ${failed.length === 1 ? "it" : "they"} can't blink.`, null, "bad");
+    if (blinking) toast(blinking === 1 ? "Blinking for 15 seconds" : `${blinking} blinking for 15 seconds`, null);
+    if (asleep) toast(asleep === 1 ? "It's asleep: it blinks when it next wakes. Pressing its button wakes it now." : `${asleep} are asleep: they blink when they next wake.`, null);
+  }
   function keydown(event) {if (view.chosen.length && event.key.toLowerCase() === "d" && !event.ctrlKey && !event.metaKey && event.target.tagName !== "INPUT") removeChosen()}
 </script>
 
@@ -140,6 +149,7 @@
       <button class="b" onclick={() => groupMenu = !groupMenu}>Add to group ▸</button>
       {#if groupMenu}{#each snap.groups as group}<button class="b sub" onclick={() => addToGroup(group.id)}>{group.name}</button>{/each}<button class="b sub" onclick={() => addToGroup("new")}>+ New group</button>{/if}
     </span>
+    {#if findable.length}<button class="b" onclick={findChosen}>{findable.length === 1 ? "Find it" : "Find them"}</button>{/if}
     <button class="b" onclick={removeChosen}>Remove<kbd>D</kbd></button>
   </div>
 {/if}

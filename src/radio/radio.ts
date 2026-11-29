@@ -50,6 +50,8 @@ export abstract class Radio extends EventEmitter<RadioEvents> {
   abstract checkFirmware(ieee: string): Promise<boolean | null>; // null: no firmware published for this model
   canUpdateFirmware(ieee: string): boolean {return true}
   canSetReporting(ieee: string): boolean {return false}
+  canIdentify(ieee: string): boolean {return false} // it can blink or beep on request (the Identify cluster)
+  async identify(ieee: string, seconds: number): Promise<void> {throw new Error("It can't blink or beep")} // 0 stops it
   async setReporting(ieee: string, level: ReportLevel): Promise<Reporting[]> {return []}
   abstract updateFirmware(ieee: string, progress: (percent: number, secondsLeft?: number) => void): Promise<void>;
   abstract scanChannels(): Promise<Record<number, number>>;

@@ -128,6 +128,10 @@ export class SimRadio extends Radio {
   async sceneStore() {}
   async sceneRecall() {}
   // plugs report power, the climate sensor temperature; the plug ending 104 keeps its own schedule
+  canIdentify(ieee: string) {const device = this.devices.find(candidate => candidate.ieee === ieee); return !!device && (device.kind === "router" || "occupied_heating_setpoint" in device.state)}
+  // a plug blinks at once; a battery valve is asleep the first time, so it blinks when it next wakes
+  async identify(ieee: string, seconds: number) {const device = this.devices.find(candidate => candidate.ieee === ieee); if (!device || device.off || this.cutOff(device)) throw new Error("No response"); if (device.kind === "battery" && seconds && !this.woken.has(ieee)) {this.woken.add(ieee); setTimeout(() => this.emit("state", ieee, Object.assign({}, device.state), device.lqi), 8000); throw new Error("No response")}}
+  woken = new Set<string>();
   canSetReporting(ieee: string) {const device = this.devices.find(candidate => candidate.ieee === ieee); return !!device && ("power" in device.state || "temperature" in device.state)}
   async setReporting(ieee: string, level: ReportLevel): Promise<Reporting[]> {
     const device = this.devices.find(candidate => candidate.ieee === ieee)!; await new Promise(resolve => setTimeout(resolve, device.kind === "battery" ? 5000 : 1200));

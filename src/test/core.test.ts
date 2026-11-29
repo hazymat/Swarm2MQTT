@@ -242,3 +242,19 @@ test("adapter drop-outs: worth telling only when repeated or long, with what it 
   const trouble = app.adapterTrouble()!;
   assert.equal(trouble.count, 3); assert.equal(trouble.typicalMs, 5000); assert.equal(trouble.drops[2].busyWith, "0xabc");
 });
+
+test("Find it: a plug blinks at once, a sleeping valve blinks when it next wakes, a stop clears it", {timeout: 30e3}, async () => {
+  const app = new App(mkdtempSync(`${tmpdir()}/s2m-`), true);
+  await app.start();
+  try {
+    const devices = app.snapshot().devices as any[], plug = devices.find(device => device.kind === "router" && device.findable), valve = devices.find(device => device.kind === "battery" && device.findable);
+    assert.ok(plug && valve, "the sim has both kinds");
+    assert.equal(devices.some(device => device.kind === "battery" && !device.findable), true, "a sensor that can't blink gets no button");
+    const blinking = await app.identify(plug!.ieee, 15) as any; assert.ok(blinking.until > Date.now());
+    assert.ok((app.snapshot().devices as any[]).find(device => device.ieee === plug!.ieee).find?.until);
+    await app.identify(plug!.ieee, 0); assert.equal((app.snapshot().devices as any[]).find(device => device.ieee === plug!.ieee).find, undefined);
+    assert.deepEqual(await app.identify(valve!.ieee, 15), {waiting: true});
+    const started = Date.now(); while (!app.findState(valve!.ieee)?.until && Date.now() - started < 12000) await new Promise(resolve => setTimeout(resolve, 200));
+    assert.ok(app.findState(valve!.ieee)?.until, "blinked once it woke");
+  } finally {await app.stop()}
+});

@@ -28,6 +28,7 @@ const valueWords = (control: Control | undefined, value: unknown) => value === u
 const FORMAT_WORDS: Record<string, string> = {json: "one message", values: "one topic per value", both: "both"};
 const minutes = (ms?: number) => ms ? `${Math.round(ms / 60e3)} min` : "learnt";
 const listNames = (names: string[]) => names.length ? `${names.length} ${names.length === 1 ? "device" : "devices"}: ${names.slice(0, 4).join(", ")}${names.length > 4 ? ", …" : ""}` : "no devices";
+const FIND_WAIT_MS = 600e3; // how long a sleeping device's Find it waits for it to wake
 const JOIN_SETTLE_MS = 60e3, LINK_SCAN_MS = 6 * 3600e3, WATCHED_SCAN_MS = 5 * 60e3, BACKUPS_KEPT = 14, REJOIN_SECONDS = 180;
 export interface Prefs {batteryLeadDays: number; batteryPercent: number; stats: boolean; updateChannel: "stable" | "dev"}
 const DEFAULT_PREFS: Prefs = {batteryLeadDays: 21, batteryPercent: 10, stats: false, updateChannel: "stable"};
@@ -183,12 +184,12 @@ export class App extends EventEmitter {
 
   // a device that's known (model, controls) and sends readings has finished joining, whatever step the log last showed: no stuck card for a working device
   finishedByReporting(device: DeviceRow) {const report = this.joinWatch.reports.get(device.ieee); if (!report || report.outcome === "ready" || !device.model || !device.controls.length) return; this.joinWatch.step(device.ieee, "ready"); this.log("info", `${device.name} finished joining: it's sending its readings.`, device.ieee)}
-  onHeard(ieee: string) {this.retryJoin(ieee); const device = this.store.device(ieee); if (!device) return; addGap(device, Date.now()); this.store.saveDevice(device); this.availabilityChanged(device)}
+  onHeard(ieee: string) {this.retryJoin(ieee); this.woke(ieee); const device = this.store.device(ieee); if (!device) return; addGap(device, Date.now()); this.store.saveDevice(device); this.availabilityChanged(device)}
   onState(ieee: string, values: Record<string, unknown>, lqi?: number, assumed = false) {
     const device = this.store.device(ieee);
     if (!device) return;
     if (lqi !== undefined) values = Object.assign({}, values, {linkquality: lqi});
-    if (!assumed) {addGap(device, Date.now()); this.checkPending(ieee, values); this.finishedByReporting(device)} // a value assumed from a command we sent isn't the device being heard
+    if (!assumed) {this.woke(ieee); addGap(device, Date.now()); this.checkPending(ieee, values); this.finishedByReporting(device)} // a value assumed from a command we sent isn't the device being heard
     else {const list = this.pending.get(ieee); if (list) values = pick(values, Object.keys(values).filter(key => !list[key])); if (!Object.keys(values).length) return} // MQTT carries what the device confirmed, never what we hope
     Object.assign(device.state, values);
     this.store.saveDevice(device);
@@ -221,6 +222,27 @@ export class App extends EventEmitter {
     report.retries++; report.lastRetry = Date.now(); report.outcome = "joining"; this.changed();
     this.radio.reinterview(ieee).catch(() => {});
   }
+  // Find it: make a device blink (or beep) so you can see which one it is. A sleeping battery device gets it when it next wakes.
+  finding = new Map<string, {until?: number; waiting?: number; seconds: number}>();
+  async identify(ieee: string, seconds: number) {
+    if (!this.radio) throw new Error("The adapter isn't connected.");
+    const device = this.store.device(ieee); if (!device) throw new Error("Device not found");
+    seconds = Math.max(0, Math.min(60, Math.round(seconds)));
+    if (!seconds) {this.finding.delete(ieee); this.changed(); await this.radio.identify(ieee, 0).catch(() => {}); return {stopped: true}}
+    try {await this.radio.identify(ieee, seconds)}
+    catch (error) {
+      if (device.kind !== "battery") throw new Error("Couldn't reach it, so it can't blink.");
+      this.finding.set(ieee, {waiting: Date.now() + FIND_WAIT_MS, seconds}); this.changed(); return {waiting: true};
+    }
+    this.finding.set(ieee, {until: Date.now() + seconds * 1000, seconds}); this.changed(); return {until: Date.now() + seconds * 1000};
+  }
+  woke(ieee: string) {
+    const find = this.finding.get(ieee); if (!find?.waiting) return;
+    if (find.waiting < Date.now()) {this.finding.delete(ieee); this.changed(); return}
+    find.waiting = undefined; // one try per wake
+    this.radio?.identify(ieee, find.seconds).then(() => {find.until = Date.now() + find.seconds * 1000; this.changed()}, () => {find.waiting = Date.now() + FIND_WAIT_MS})
+  }
+  findState(ieee: string) {const find = this.finding.get(ieee); if (!find) return undefined; if ((find.until ?? find.waiting ?? 0) < Date.now()) {this.finding.delete(ieee); return undefined} return {until: find.until, waiting: find.waiting}}
   async joinAgain(ieee: string) {if (!this.radio) throw new Error("The adapter isn't connected."); const report = this.joinWatch.report(ieee); report.outcome = "joining"; report.failing = undefined; report.retries++; report.lastRetry = Date.now(); this.changed(); await this.radio.reinterview(ieee)}
   checkAvailability() {this.joinWatch.sweep(); for (const device of this.store.devices()) this.availabilityChanged(device)}
   availabilityChanged(device: DeviceRow) {
@@ -667,7 +689,7 @@ export class App extends EventEmitter {
       adapterTrouble: this.adapterTrouble(), join: {endsAt: this.joinEndsAt, closing: this.closing ? {until: this.closing.until, waitingFor: this.closing.waitingFor.map(ieee => this.store.device(ieee)?.name ?? "a new device")} : undefined, found: this.joinFound, via: this.joinVia, skipped: this.joinSkipped, moving: this.moving && this.moving.until > Date.now() ? this.moving : undefined},
       // how each recent join went, with the verdict in plain words (names filled in)
       joinReports: Array.from(this.joinWatch.reports.values()).map(report => Object.assign({}, report, {verdict: diagnose(report, ieee => ieee ? this.store.device(ieee)?.name ?? ieee : "the adapter")})),
-      devices: devices.map(device => Object.assign({}, device, {gaps: undefined, health: this.healthOf(device, parents, all), parent: parents.get(device.ieee), lqi: latest.links.find(link => link.child === device.ieee)?.lqi, rssi: this.signals.get(device.ieee)?.rssi, lastSent: this.mqtt.lastSent(device.ieee), ota: this.radio?.canUpdateFirmware(device.ieee) ?? false, reportable: this.radio?.canSetReporting(device.ieee) ?? false, pending: this.pending.get(device.ieee), firmwareProgress: this.firmwareProgress.get(device.ieee)})),
+      devices: devices.map(device => Object.assign({}, device, {gaps: undefined, health: this.healthOf(device, parents, all), parent: parents.get(device.ieee), lqi: latest.links.find(link => link.child === device.ieee)?.lqi, rssi: this.signals.get(device.ieee)?.rssi, lastSent: this.mqtt.lastSent(device.ieee), ota: this.radio?.canUpdateFirmware(device.ieee) ?? false, reportable: this.radio?.canSetReporting(device.ieee) ?? false, findable: this.radio?.canIdentify(device.ieee) ?? false, find: this.findState(device.ieee), pending: this.pending.get(device.ieee), firmwareProgress: this.firmwareProgress.get(device.ieee)})),
       stickIeee: this.stickIeee(), links: latest, scan: Object.assign({}, this.scan, {finishedAt: this.scan.finishedAt ?? this.store.get<number | undefined>("lastScan", undefined)}), groups: this.store.groups(), scenes: this.store.scenes(), bindings: this.store.bindings(),
       undo: this.store.undoList(300), changes: this.meshChanges(), backups: this.backups().map(entry => ({name: entry.name, ts: entry.ts, reason: entry.reason})),
     };

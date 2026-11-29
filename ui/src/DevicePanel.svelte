@@ -10,6 +10,7 @@
   import JoinStatus from "./JoinStatus.svelte";
   import PairingHelp from "./PairingHelp.svelte";
   import SentMessages from "./SentMessages.svelte";
+  import FindIt from "./FindIt.svelte";
   let {device} = $props();
   let snap = $derived(live.snap);
   let health = $derived(device.health), joinReport = $derived(live.snap.joinReports?.find(report => report.ieee === device.ieee));
@@ -98,6 +99,7 @@
       <button class="ieee" title="Copy its address" onclick={() => navigator.clipboard?.writeText(device.ieee).then(() => toast("Address copied", null)).catch(() => toast("Couldn't copy here", null, "bad"))}><code>{device.ieee}</code><svg class="icon small" viewBox="0 0 24 24"><path d="M9 9h10v10H9zM5 15V5h10"/></svg></button>
     </div>
   </div>
+  <FindIt {device}/>
 
   {#if device.status === "waiting"}
     <div class="callout info"><span class="t">It joined and is waiting for you. Nothing is sent over MQTT until you accept it.</span><button class="pill" style="background:var(--mint)" onclick={() => act("accept", {ieee: device.ieee})}>Accept</button><button class="pill ghost" onclick={() => {const ieee = device.ieee, name = device.name; view.open = null; toast(`Rejecting ${name}`, null, "info", () => act("reject", {ieee}).catch(() => {}))}}>Reject</button></div>

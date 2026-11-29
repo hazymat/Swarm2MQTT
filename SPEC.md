@@ -140,6 +140,7 @@ Applied here:
 
 ### 3.3 Device panel
 - Picture, name (click to rename). A new device keeps its model name until renamed.
+- **Find it** under the name, only for devices with the Identify cluster: blinks or beeps for 15 s, with a countdown, More time and Stop. A sleeping battery device gets it when it next wakes (waits up to 10 min, says so). Not answering: "Couldn't reach it, so it can't blink." Also on the Home selection bar (Find it / Find them).
 - **Controls** generated from the device library: switches, sliders, colour, readings.
 - **Health line:** "Fine", or the reason and one Fix button (§5).
 - **How it connects:** "Talks through Hall plug → adapter". Plain words, mirrors the map.
