@@ -111,6 +111,7 @@ export class App extends EventEmitter {
     radio.on("joinFailed", (ieee, error) => this.joinWatch.fail(ieee, this.joinWatch.reports.get(ieee)?.failing?.step ?? "identified", error ?? "no answer"));
     radio.on("signal", (ieee, rssi, lqi) => {this.joinWatch.heard(ieee, rssi, lqi); if (rssi !== undefined) this.signals.set(ieee, {rssi, lqi, at: Date.now()})});
     radio.on("delivery", (ieee, ok) => this.joinWatch.delivered(ieee, ok));
+    radio.on("resting", ieee => {const device = this.store.device(ieee); if (device) this.log("info", `${device.name} isn't answering, so Swarm2MQTT's own checks on it pause and try again later. Anything you send it still goes, and it's back to normal as soon as it's heard.`, ieee)});
     radio.on("joinInfo", (ieee, info) => {this.moved(ieee, info.parent); if (this.joinWatch.watching(ieee) || this.joinEndsAt > Date.now()) this.joinWatch.set(ieee, info)});
     radio.on("stray", ieee => {this.strays.add(ieee); this.scanSoon = true});
     radio.on("route", (path, lastHopLqi) => this.routeSeen(path, lastHopLqi));
@@ -127,7 +128,7 @@ export class App extends EventEmitter {
     this.retryMs = Math.min(this.retryMs * 2, 60e3);
   }
   async restartRadio() {clearTimeout(this.retryTimer); this.attempts = 0; const radio = this.radio; this.radio = undefined; radio?.removeAllListeners(); await radio?.stop().catch(() => {}); this.retryMs = 2000; this.startRadio()}
-  setRadioStatus(status: RadioStatus) {const wasUp = this.radioStatus.up; if (status.up && !wasUp) this.networkUpAt = Date.now(); this.radioStatus = status; if (wasUp !== status.up) {this.log(status.up ? "info" : "bad", status.up ? "Zigbee adapter connected." : status.reason ?? "Zigbee adapter lost."); this.mqtt.event(status.up ? "adapter_up" : "adapter_down", {text: status.reason})} this.changed()}
+  setRadioStatus(status: RadioStatus) {const wasUp = this.radioStatus.up; if (status.up && !wasUp) this.networkUpAt = Date.now(); this.radioStatus = status; if (wasUp !== status.up) {this.log(status.up ? "info" : "bad", status.up ? "Zigbee adapter connected." : status.reason ?? "Zigbee adapter lost.", undefined, status.up ? undefined : status.log?.join("\n")); this.mqtt.event(status.up ? "adapter_up" : "adapter_down", {text: status.reason})} this.changed()}
 
   // Bring the store in line with what the radio knows about
   syncDevices() {for (const radioDevice of this.radio?.list() ?? []) this.upsert(radioDevice, false); this.changed()}
@@ -447,7 +448,7 @@ export class App extends EventEmitter {
   async confirmMembers(memberIeees: string[], expected: (ieee: string) => Record<string, unknown> | undefined, sentAt: number) {
     const name = (ieee: string) => this.store.device(ieee)?.name ?? ieee, matches = (want: Record<string, unknown>, have: Record<string, unknown>) => Object.entries(want).every(([key, value]) => typeof value === "number" ? Math.abs(Number(have[key]) - value) <= 3 : String(have[key]).toUpperCase() === String(value).toUpperCase());
     const checked = memberIeees.filter(ieee => {const device = this.store.device(ieee), want = expected(ieee); return device && device.kind !== "battery" && want && Object.keys(want).length && Object.keys(want).every(key => key in (device.state ?? {}))});
-    await Promise.all(checked.map(ieee => this.radio?.readBack(ieee, Object.keys(expected(ieee)!)).catch(() => {})));
+    for (const ieee of checked) await this.radio?.readBack(ieee, Object.keys(expected(ieee)!)).catch(() => {}); // one at a time: a group's worth of reads at once can swamp the adapter
     await new Promise(resolve => setTimeout(resolve, 300));
     const done = checked.filter(ieee => {const device = this.store.device(ieee)!; return (device.last_seen ?? 0) >= sentAt && matches(expected(ieee)!, device.state ?? {})});
     return {total: checked.length, done: done.map(name), missing: checked.filter(ieee => !done.includes(ieee)).map(name)};

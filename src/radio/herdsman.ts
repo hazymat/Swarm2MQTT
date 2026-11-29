@@ -91,13 +91,27 @@ Ezsp.prototype.ezspIncomingRouteRecordHandler = function (source: number, source
 const emitEzsp = Ezsp.prototype.emit;
 Ezsp.prototype.emit = function (name: string, ...args: any[]) {
   try {
-    if (name === "messageSent" && args[1] === 0 /* direct unicast */) {const ieee = ieeeOf(args[2]); if (ieee) current?.emit("delivery", ieee, args[0] === 0)}
+    if (name === "messageSent" && args[1] === 0 /* direct unicast */) {const ieee = ieeeOf(args[2]); if (ieee) {current?.emit("delivery", ieee, args[0] === 0); current?.noteDelivery(ieee, args[0] === 0)}}
     if (name === "trustCenterJoin" && args[2] !== 2 /* not "left" */) {const [, eui64, , decision, parentNwk] = args; current?.emit("joinInfo", String(eui64), {parent: parentNwk === 0 ? undefined : ieeeOf(parentNwk), denied: decision === 2})}
   } catch {}
   return emitEzsp.call(this, name, ...args);
 };
 
+// A device that stops answering gets a rest from background traffic (map checks, read-backs, join retries, pings): every
+// unanswered message keeps the adapter busy retrying and finding routes, and a stream of them can make it stop answering us
+// ("ERROR_EXCEEDED_MAXIMUM_ACK_TIMEOUT_COUNT"), dropping the whole network for a few seconds. After 3 failed sends in a row it rests
+// 30 s, then 1, 2, 4… up to 30 minutes; it's back the moment it's heard. What you send yourself always goes.
+const REST_AFTER = 3, REST_FIRST_MS = 30e3, REST_LONGEST_MS = 1800e3;
 export class HerdsmanRadio extends Radio {
+  rest = new Map<string, {fails: number; until: number}>();
+  noteDelivery(ieee: string, ok: boolean) {
+    if (ok) {this.rest.delete(ieee); return}
+    const entry = this.rest.get(ieee) ?? {fails: 0, until: 0};
+    entry.fails++;
+    if (entry.fails >= REST_AFTER) {entry.until = Date.now() + Math.min(REST_LONGEST_MS, REST_FIRST_MS * 2 ** (entry.fails - REST_AFTER)); if (entry.fails === REST_AFTER) this.emit("resting", ieee, entry.until)}
+    this.rest.set(ieee, entry);
+  }
+  resting(ieee: string) {return (this.rest.get(ieee)?.until ?? 0) > Date.now()}
   controller?: Controller;
   definitions = new Map<string, any>();
   states = new Map<string, Record<string, unknown>>();
@@ -113,11 +127,11 @@ export class HerdsmanRadio extends Radio {
       acceptJoiningDeviceHandler: async () => true, // the app holds new devices in "Waiting for you" instead
     });
     this.controller = controller; current = this;
-    controller.on("adapterDisconnected", () => this.emit("status", {up: false, reason: "Lost the Zigbee adapter."}));
+    controller.on("adapterDisconnected", () => this.emit("status", {up: false, reason: "Lost the Zigbee adapter.", log: adapterLog.slice(-80)}));
     controller.on("permitJoinChanged", data => {this.joinOpen = !!data.permitted; this.emit("permitJoin", data.permitted ? data.time ?? 1 : 0)});
     controller.on("deviceJoined", data => this.emit("joined", data.device.ieeeAddr));
     controller.on("deviceLeave", data => this.emit("left", data.ieeeAddr));
-    controller.on("lastSeenChanged", data => this.emit("heard", data.device.ieeeAddr));
+    controller.on("lastSeenChanged", data => {this.rest.delete(data.device.ieeeAddr); this.emit("heard", data.device.ieeeAddr)});
     controller.on("deviceInterview", async data => {
       if (data.status === "successful") {await this.resolve(data.device); await this.configure(data.device)}
       this.emit("interview", data.device.ieeeAddr, data.status);
@@ -131,7 +145,7 @@ export class HerdsmanRadio extends Radio {
     let timer: NodeJS.Timeout | undefined;
     try {await Promise.race([controller.start(), new Promise((_, reject) => {timer = setTimeout(() => reject(new Error(`The adapter didn't finish starting within ${START_SECONDS} seconds.`)), START_SECONDS * 1000)})])}
     finally {clearTimeout(timer)}
-    detailed = false;
+    // detail stays on (the last 200 lines only) so a later drop comes with what the adapter and the library were doing
     for (const device of controller.getDevicesIterator(device => device.type !== "Coordinator")) {await this.resolve(device); this.libraryEvent("start", device)}
     const parameters = await controller.getNetworkParameters(), version = await controller.getCoordinatorVersion();
     this.emit("status", {up: true, stick: version.type, channel: parameters.channel, panId: parameters.panID});
@@ -217,6 +231,7 @@ export class HerdsmanRadio extends Radio {
     for (const ieee of via) if (ieee !== "adapter") await (controller as any).adapter.permitJoin(seconds, this.device(ieee).networkAddress).catch(() => {});
   }
   async reinterview(ieee: string) {
+    if (this.resting(ieee)) throw new Error("Not answering lately: giving it a rest");
     const device = this.device(ieee); this.emit("interview", ieee, "started");
     try {await device.interview(true); await this.resolve(device); await this.configure(device); this.emit("interview", ieee, "successful")} catch (error) {this.emit("joinFailed", ieee, String((error as Error)?.message ?? error)); this.emit("interview", ieee, "failed")}
   }
@@ -228,7 +243,7 @@ export class HerdsmanRadio extends Radio {
     const state: ScanProgress = {done: 0, total: askList.length, answered: [], silent: []};
     depth.set(coordinator.ieeeAddr, 0);
     // one that doesn't answer within 20 s is asked once more 30 s later (just after a restart the network is still settling), so the check always finishes
-    const ask = (router: any): Promise<any[]> => Promise.race([router.lqi(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error("no answer")), 20000))]);
+    const ask = (router: any): Promise<any[]> => router.type !== "Coordinator" && this.resting(router.ieeeAddr) ? Promise.reject(new Error("resting")) : Promise.race([router.lqi(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error("no answer")), 20000))]);
     const read = (router: any, table: any[]) => {
       state.answered.push({ieee: router.ieeeAddr, hears: table.length});
       for (const entry of table) {
@@ -249,7 +264,7 @@ export class HerdsmanRadio extends Radio {
     progress(Object.assign(state, {asking: undefined, retrying: undefined}));
     return links;
   }
-  async ping(ieee: string) {await this.device(ieee).ping()}
+  async ping(ieee: string) {if (this.resting(ieee)) throw new Error("Not answering lately: giving it a rest"); await this.device(ieee).ping()}
   target(to: string | number) {return typeof to === "number" ? (this.controller!.getGroupByID(to) ?? this.controller!.createGroup(to)) : this.device(to).getEndpoint(1)}
   async bind(fromIeee: string, to: string | number, unbind = false) {
     const source = this.device(fromIeee), target = this.target(to);
@@ -260,6 +275,7 @@ export class HerdsmanRadio extends Radio {
   }
   async groupAdd(groupId: number, ieee: string, remove = false) {const group = this.controller!.getGroupByID(groupId) ?? this.controller!.createGroup(groupId), endpoint = this.device(ieee).getEndpoint(1)!; if (remove) await endpoint.removeFromGroup(group); else await endpoint.addToGroup(group)}
   async readBack(ieee: string, keys: string[]) {
+    if (this.resting(ieee)) return;
     const device = this.device(ieee), definition = this.definitions.get(ieee), endpoint = device.getEndpoint(1) ?? device.endpoints[0];
     for (const key of keys) {const converter = definition?.toZigbee?.find((candidate: any) => candidate.convertGet && (!candidate.key || candidate.key.includes(key))); if (converter) await Promise.race([converter.convertGet(endpoint, key, {message: {[key]: ""}, device, mapped: definition, options: {}, state: this.states.get(ieee) ?? {}, endpoint_name: undefined}), new Promise((_, reject) => setTimeout(() => reject(new Error("no answer")), 5000))])}
   }

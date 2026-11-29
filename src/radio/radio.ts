@@ -25,6 +25,7 @@ export interface RadioEvents {
   joinFailed: [ieee: string, error?: string];
   signal: [ieee: string, rssi?: number, lqi?: number];
   delivery: [ieee: string, ok: boolean];
+  resting: [ieee: string, until: number];
   stray: [ieee: string]; route: [path: string[], lastHopLqi: number];
   joinInfo: [ieee: string, info: {parent?: string; sleepy?: boolean; router?: boolean; denied?: boolean}];
 }

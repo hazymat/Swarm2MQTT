@@ -3,6 +3,7 @@
 What Swarm2MQTT does that Zigbee2MQTT doesn't, or does for you where Zigbee2MQTT leaves it to you. Each line is something that has shipped.
 
 ## Your network stays safe
+- **A silent device can't drag the network down.** One that stops answering gets a rest from Swarm2MQTT's own background messages (map checks, read-backs, join retries), longer each time, instead of a stream of retries that can make the Zigbee adapter stop answering. It's back the moment it's heard; anything you send still goes.
 - **Never wipes a network.** If its settings don't match the network the adapter holds, it stops and says why, instead of making the adapter leave its network.
 - **Moving over from Zigbee2MQTT checks itself.** It takes the network Zigbee2MQTT actually runs, leaves out an old backup of another network, and keeps your base topic so nothing listening breaks.
 - **Never stops because of the adapter.** If the adapter can't be reached, the page, MQTT and the last known state stay up while it keeps trying.

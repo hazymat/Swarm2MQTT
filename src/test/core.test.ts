@@ -199,3 +199,18 @@ test("health: a device that left the network says so until it's heard again", ()
   device.last_seen = now - 5e3;
   assert.equal(health(device, now, () => undefined, () => true, () => "", [], 21, 10).status, "ok", "heard after leaving: back to normal");
 });
+
+test("a device that stops answering gets a rest from background traffic, longer each time, and is back once heard", async () => {
+  const {HerdsmanRadio} = await import("../radio/herdsman.js");
+  const radio = new HerdsmanRadio({path: "tcp://127.0.0.1:1", adapter: "ember", panId: 1, extendedPanId: [1, 2, 3, 4, 5, 6, 7, 8], channel: 11, networkKey: Array(16).fill(1)}, mkdtempSync(`${tmpdir()}/s2m-`));
+  const rested: string[] = []; radio.on("resting", ieee => rested.push(ieee));
+  radio.noteDelivery("0x1", false); radio.noteDelivery("0x1", false);
+  assert.equal(radio.resting("0x1"), false, "two misses are not enough");
+  radio.noteDelivery("0x1", false);
+  assert.equal(radio.resting("0x1"), true); assert.deepEqual(rested, ["0x1"]);
+  const first = radio.rest.get("0x1")!.until; radio.noteDelivery("0x1", false);
+  assert.ok(radio.rest.get("0x1")!.until > first, "each miss rests it longer"); assert.equal(rested.length, 1, "said once");
+  await assert.rejects(radio.ping("0x1"), /rest/);
+  radio.noteDelivery("0x1", true);
+  assert.equal(radio.resting("0x1"), false, "an answer ends the rest");
+});

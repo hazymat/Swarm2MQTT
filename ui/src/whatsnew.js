@@ -2,6 +2,7 @@
 //   text  one plain line: what changed and where
 //   go    page for Show me; at  the element that pulses (no at: no Show me)
 export const WHATS_NEW = [
+  {id: 57, text: "Steadier with a device that isn't answering: Swarm2MQTT stops its own background messages to it for a while (longer each time) instead of retrying again and again, which could make the Zigbee adapter drop out for a few seconds. It's back to normal the moment the device is heard, and anything you send it still goes. Activity says when this happens.", go: "activity"},
   {id: 56, text: "A device that leaves the network now shows it straight away, in red with what to do (reset it and add it again), instead of looking fine until its check-in time runs out.", go: "home"},
   {id: 55, text: "Add devices: step 1 now has How do I put mine in pairing mode? Type what you're adding (e.g. TRVZB) and its own pairing steps appear, from its page on zigbee2mqtt.io. Step 2 is Force join through: one list with Anything, the adapter, or any router, strongest signal first. A device that didn't finish joining shows its reset steps too.", go: "home"},
   {id: 54, text: "Add devices is three steps with pictures: put it in pairing mode, choose what it joins through (Anywhere, the adapter, or a plug; tap i for which), then wait while it's found. After Accept you name it and say where it is. Finish closes joining, and each device you added pulses a yellow border in the list so you can see it.", go: "home"},
