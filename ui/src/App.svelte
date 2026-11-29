@@ -28,6 +28,8 @@
   // What's new: open once after an update; a new install starts with everything seen
   let whatsNewChecked = false;
   $effect(() => {if (!snap || whatsNewChecked) return; whatsNewChecked = true; const seen = snap.whatsNew?.seen; if (snap.whatsNew?.updated && (seen ?? 0) < LATEST_ID) view.whatsNew = true; else if (seen === undefined) call("whatsNewSeen", {id: LATEST_ID}).catch(() => {})});
+  // a drop-out you saw happen (the page was open and showing) isn't news later: the "while you were away" card skips it
+  $effect(() => {if (live.snap && live.snap.radio.up === false && !live.snap.sim && document.visibilityState === "visible") save("s2m-trouble-seen", Date.now() + 5000)});
   $effect(() => {document.documentElement.dataset.theme = view.theme === "light" ? "light" : "glass"});
   // network status chip: one colour, one sentence, opens what it's about
   let status = $derived.by(() => {

@@ -79,5 +79,7 @@ CREATE TABLE IF NOT EXISTS undo(id INTEGER PRIMARY KEY, ts INT, label TEXT, forw
   // hand: undoing it needs the person (a removed device only comes back when its button is pressed)
   undoList(limit = 50) {return this.db.prepare("SELECT id,ts,label,detail,undone,json_extract(backward,'$.op')='rejoin' hand FROM undo ORDER BY id DESC LIMIT ?").all(limit)}
   // everything older than 30 days goes
+  // the adapter going down ("bad") and coming back ("info"), oldest first
+  adapterEvents(since: number): {ts: number; level: string; text: string}[] {return this.db.prepare("SELECT ts,level,text FROM events WHERE ts>=? AND ieee IS NULL AND (text LIKE 'Lost the Zigbee adapter%' OR text='Zigbee adapter connected.' OR text LIKE 'Updating Swarm2MQTT%') ORDER BY ts").all(since) as any}
   prune() {const cutoff = Date.now() - HISTORY_DAYS * 864e5; for (const table of ["history", "links", "events", "undo"]) this.db.prepare(`DELETE FROM ${table} WHERE ts<?`).run(cutoff); this.db.prepare("DELETE FROM events WHERE id <= (SELECT id FROM events ORDER BY id DESC LIMIT 1 OFFSET ?)").run(EVENTS_KEPT)}
 }

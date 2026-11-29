@@ -11,7 +11,7 @@ export interface Reporting {name: string; ok: boolean; min?: number; max?: numbe
 export interface Link {child: string; parent: string; lqi?: number; seen?: number} // seen: when this link was last actually reported (older than the snapshot = carried over from a router that didn't answer)
 // the map check, as it goes: which plugged-in device is being asked, who answered (and how many it hears), who didn't
 export interface ScanProgress {asking?: string; done: number; total: number; answered: {ieee: string; hears: number}[]; silent: string[]; retrying?: boolean}
-export interface RadioStatus {up: boolean; reason?: string; stick?: string; channel?: number; panId?: number; connecting?: boolean; since?: number; attempts?: number; lastError?: string; nextTry?: number; log?: string[]}
+export interface RadioStatus {up: boolean; reason?: string; stick?: string; channel?: number; panId?: number; connecting?: boolean; since?: number; attempts?: number; lastError?: string; nextTry?: number; log?: string[]; busyWith?: string}
 export interface RadioEvents {
   status: [RadioStatus];
   state: [ieee: string, values: Record<string, unknown>, lqi?: number, assumed?: boolean];

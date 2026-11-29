@@ -9,6 +9,7 @@ What Swarm2MQTT does that Zigbee2MQTT doesn't, or does for you where Zigbee2MQTT
 - **Never stops because of the adapter.** If the adapter can't be reached, the page, MQTT and the last known state stay up while it keeps trying.
 
 ## It tells you what's wrong, in plain words
+- **Adapter trouble you'd otherwise miss.** If the Zigbee adapter dropped out several times or for long while nobody was looking, Home says so next time you open it: how often, how long, which device it was busy with, and what helps. A single quick blip, or one you watched happen, isn't mentioned.
 - **Errors in plain words**, each with what to try.
 - **A live "getting your network running" checklist** on Home while the adapter isn't up.
 - **Offline means offline.** It learns how often each device checks in, so a quiet motion sensor isn't flagged as gone.

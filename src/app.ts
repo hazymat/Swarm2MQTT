@@ -128,7 +128,36 @@ export class App extends EventEmitter {
     this.retryMs = Math.min(this.retryMs * 2, 60e3);
   }
   async restartRadio() {clearTimeout(this.retryTimer); this.attempts = 0; const radio = this.radio; this.radio = undefined; radio?.removeAllListeners(); await radio?.stop().catch(() => {}); this.retryMs = 2000; this.startRadio()}
-  setRadioStatus(status: RadioStatus) {const wasUp = this.radioStatus.up; if (status.up && !wasUp) this.networkUpAt = Date.now(); this.radioStatus = status; if (wasUp !== status.up) {this.log(status.up ? "info" : "bad", status.up ? "Zigbee adapter connected." : status.reason ?? "Zigbee adapter lost.", undefined, status.up ? undefined : status.log?.join("\n")); this.mqtt.event(status.up ? "adapter_up" : "adapter_down", {text: status.reason})} this.changed()}
+  // Adapter drop-outs, kept 30 days (newest last): when, for how long, and which device it was sending to at the time
+  noteDrop(wasUp: boolean, status: RadioStatus) {
+    if (this.sim) return;
+    const drops: {ts: number; downMs?: number; busyWith?: string}[] = this.store.get("adapterDrops", []), now = Date.now();
+    if (wasUp && !status.up) drops.push({ts: now, busyWith: status.busyWith});
+    else if (!wasUp && status.up && drops.length && drops[drops.length - 1].downMs === undefined) drops[drops.length - 1].downMs = now - drops[drops.length - 1].ts;
+    else return;
+    this.store.put("adapterDrops", drops.filter(drop => now - drop.ts < 30 * 864e5).slice(-300));
+  }
+  // What's worth telling someone who wasn't watching: several drop-outs in a day, a long one, or one that's still going; never a single quick blip
+  adapterTrouble() {
+    // from Activity (so drop-outs from before this version count too), with what it was busy with when that was noted
+    const now = Date.now(), noted: {ts: number; busyWith?: string}[] = this.store.get("adapterDrops", []), rows = this.store.adapterEvents(now - 864e5), day: {ts: number; downMs?: number; busyWith?: string}[] = [];
+    let updating = 0;
+    for (const row of rows) {
+      if (row.text.startsWith("Updating")) {updating = row.ts; continue}
+      if (row.level === "bad" && row.ts - updating < 30e3) continue; // stopped on purpose for an update
+      if (row.level === "bad") day.push({ts: row.ts, busyWith: noted.find(drop => Math.abs(drop.ts - row.ts) < 3000)?.busyWith});
+      else if (day.length && day[day.length - 1].downMs === undefined) day[day.length - 1].downMs = row.ts - day[day.length - 1].ts;
+    }
+    if (!day.length) return undefined;
+    const long = day.filter(drop => (drop.downMs ?? now - drop.ts) > 60e3), important = day.length >= 3 || long.length > 0;
+    if (!important) return undefined;
+    const lasted = day.filter(drop => drop.downMs !== undefined).map(drop => drop.downMs!).sort((first, second) => first - second), typicalMs = lasted.length ? lasted[Math.floor(lasted.length / 2)] : undefined;
+    const counts = new Map<string, number>(); for (const drop of day) if (drop.busyWith) counts.set(drop.busyWith, (counts.get(drop.busyWith) ?? 0) + 1);
+    const top = Array.from(counts).sort((first, second) => second[1] - first[1])[0], device = top ? this.store.device(top[0]) : undefined;
+    return {latest: day[day.length - 1].ts, count: day.length, typicalMs, longestMs: lasted[lasted.length - 1], drops: day.map(drop => ({ts: drop.ts, downMs: drop.downMs, busyWith: drop.busyWith ? this.store.device(drop.busyWith)?.name ?? drop.busyWith : undefined})),
+      cause: device && top[1] * 2 >= day.length ? {ieee: device.ieee, name: device.name, times: top[1], rssi: this.signals.get(device.ieee)?.rssi, resting: !!(this.radio as any)?.resting?.(device.ieee)} : undefined};
+  }
+  setRadioStatus(status: RadioStatus) {const wasUp = this.radioStatus.up; this.noteDrop(wasUp, status); if (status.up && !wasUp) this.networkUpAt = Date.now(); this.radioStatus = status; if (wasUp !== status.up) {this.log(status.up ? "info" : "bad", status.up ? "Zigbee adapter connected." : status.reason ?? "Zigbee adapter lost.", undefined, status.up ? undefined : status.log?.join("\n")); this.mqtt.event(status.up ? "adapter_up" : "adapter_down", {text: status.reason})} this.changed()}
 
   // Bring the store in line with what the radio knows about
   syncDevices() {for (const radioDevice of this.radio?.list() ?? []) this.upsert(radioDevice, false); this.changed()}
@@ -635,7 +664,7 @@ export class App extends EventEmitter {
     const devices = this.store.devices(), parents = this.parents(), all = new Map(devices.map(device => [device.ieee, device])), latest = this.store.linksAt();
     return {
       version: VERSION, whatsNew: this.whatsNew, update: this.update, sim: this.sim, radio: this.radioStatus.up || this.sim ? this.radioStatus : Object.assign({}, this.radioStatus, {log: adapterLog.slice(-40)}), mqtt: {connected: this.mqtt.connected, error: this.mqtt.error, settings: Object.assign({}, this.mqttSettings, {password: this.mqttSettings.password ? "••••" : ""})}, prefs: this.prefs, stickSet: !!this.stick || this.sim, stick: this.stick ? {path: this.stick.path, adapter: this.stick.adapter} : null,
-      join: {endsAt: this.joinEndsAt, closing: this.closing ? {until: this.closing.until, waitingFor: this.closing.waitingFor.map(ieee => this.store.device(ieee)?.name ?? "a new device")} : undefined, found: this.joinFound, via: this.joinVia, skipped: this.joinSkipped, moving: this.moving && this.moving.until > Date.now() ? this.moving : undefined},
+      adapterTrouble: this.adapterTrouble(), join: {endsAt: this.joinEndsAt, closing: this.closing ? {until: this.closing.until, waitingFor: this.closing.waitingFor.map(ieee => this.store.device(ieee)?.name ?? "a new device")} : undefined, found: this.joinFound, via: this.joinVia, skipped: this.joinSkipped, moving: this.moving && this.moving.until > Date.now() ? this.moving : undefined},
       // how each recent join went, with the verdict in plain words (names filled in)
       joinReports: Array.from(this.joinWatch.reports.values()).map(report => Object.assign({}, report, {verdict: diagnose(report, ieee => ieee ? this.store.device(ieee)?.name ?? ieee : "the adapter")})),
       devices: devices.map(device => Object.assign({}, device, {gaps: undefined, health: this.healthOf(device, parents, all), parent: parents.get(device.ieee), lqi: latest.links.find(link => link.child === device.ieee)?.lqi, rssi: this.signals.get(device.ieee)?.rssi, lastSent: this.mqtt.lastSent(device.ieee), ota: this.radio?.canUpdateFirmware(device.ieee) ?? false, reportable: this.radio?.canSetReporting(device.ieee) ?? false, pending: this.pending.get(device.ieee), firmwareProgress: this.firmwareProgress.get(device.ieee)})),

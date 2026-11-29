@@ -36,6 +36,7 @@
 
   <Panel key="adapter" title="Zigbee adapter" status={(adapter.kind === "up" ? "✓ " : "") + adapter.text + (snap.radio.channel ? ` · channel ${snap.radio.channel}` : "")} tone={adapter.kind === "up" ? "ok" : adapter.kind === "connecting" ? "blue" : "bad"}>
     {#if adapter.kind !== "up" && !snap.sim}<button class="link" onclick={() => go("home")}>What's wrong?</button>{/if}
+    {#if snap.adapterTrouble}<p class="fieldhint">Dropped out {snap.adapterTrouble.count} {snap.adapterTrouble.count === 1 ? "time" : "times"} in the last day{snap.adapterTrouble.cause ? `, mostly while talking to ${snap.adapterTrouble.cause.name}` : ""}. <button class="link" onclick={() => {try {localStorage.removeItem("s2m-trouble-seen")} catch {} go("home")}}>Show me</button></p>{/if}
     <div class="subhead"><b>Backups</b><button class="pill ghost" onclick={() => act("backupNow").then(() => toast("Backed up", null))}>Back up now</button></div>
     <p class="fieldhint">Made daily and before every big change. The newest 14 are kept.</p>
     <div class="backups">

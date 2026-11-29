@@ -228,3 +228,17 @@ test("Finish waits for a device that has only just joined to finish its handshak
     assert.equal(app.joinEndsAt, 0, "closed once it was ready"); assert.equal(app.closing, undefined);
   } finally {await app.stop()}
 });
+
+test("adapter drop-outs: worth telling only when repeated or long, with what it was busy with; updates don't count", () => {
+  const app = new App(mkdtempSync(`${tmpdir()}/s2m-`), false), now = Date.now();
+  const add = (ago: number, level: string, text: string) => (app.store as any).db.prepare("INSERT INTO events(ts,level,ieee,text) VALUES(?,?,NULL,?)").run(now - ago, level, text);
+  add(50 * 60e3, "bad", "Lost the Zigbee adapter."); add(50 * 60e3 - 4e3, "info", "Zigbee adapter connected.");
+  assert.equal(app.adapterTrouble(), undefined, "one quick blip isn't news");
+  add(40 * 60e3, "info", "Updating Swarm2MQTT to 0.1.99…"); add(40 * 60e3 - 3e3, "bad", "Lost the Zigbee adapter."); add(40 * 60e3 - 9e3, "info", "Zigbee adapter connected.");
+  add(30 * 60e3, "bad", "Lost the Zigbee adapter."); add(30 * 60e3 - 5e3, "info", "Zigbee adapter connected.");
+  assert.equal(app.adapterTrouble(), undefined, "an update's restart doesn't count, so still only two");
+  app.store.put("adapterDrops", [{ts: now - 20 * 60e3, busyWith: "0xabc"}]);
+  add(20 * 60e3, "bad", "Lost the Zigbee adapter."); add(20 * 60e3 - 6e3, "info", "Zigbee adapter connected.");
+  const trouble = app.adapterTrouble()!;
+  assert.equal(trouble.count, 3); assert.equal(trouble.typicalMs, 5000); assert.equal(trouble.drops[2].busyWith, "0xabc");
+});

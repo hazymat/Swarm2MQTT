@@ -88,6 +88,12 @@ Ezsp.prototype.ezspIncomingRouteRecordHandler = function (source: number, source
   } catch {}
   return routeRecord.call(this, source, sourceEui, lastHopLqi, lastHopRssi, relayCount, relayList);
 };
+// the last device a message was sent to, so a drop-out can say what the adapter was busy with
+const sendUnicast = Ezsp.prototype.ezspSendUnicast;
+Ezsp.prototype.ezspSendUnicast = function (this: any) {
+  try {const ieee = ieeeOf(arguments[1]); if (ieee && current) current.lastSend = {ieee, at: Date.now()}} catch {}
+  return (sendUnicast as any).apply(this, arguments);
+};
 const emitEzsp = Ezsp.prototype.emit;
 Ezsp.prototype.emit = function (name: string, ...args: any[]) {
   try {
@@ -103,7 +109,7 @@ Ezsp.prototype.emit = function (name: string, ...args: any[]) {
 // 30 s, then 1, 2, 4… up to 30 minutes; it's back the moment it's heard. What you send yourself always goes.
 const REST_AFTER = 3, REST_FIRST_MS = 30e3, REST_LONGEST_MS = 1800e3;
 export class HerdsmanRadio extends Radio {
-  rest = new Map<string, {fails: number; until: number}>();
+  rest = new Map<string, {fails: number; until: number}>(); lastSend?: {ieee: string; at: number};
   noteDelivery(ieee: string, ok: boolean) {
     if (ok) {this.rest.delete(ieee); return}
     const entry = this.rest.get(ieee) ?? {fails: 0, until: 0};
@@ -127,7 +133,7 @@ export class HerdsmanRadio extends Radio {
       acceptJoiningDeviceHandler: async () => true, // the app holds new devices in "Waiting for you" instead
     });
     this.controller = controller; current = this;
-    controller.on("adapterDisconnected", () => this.emit("status", {up: false, reason: "Lost the Zigbee adapter.", log: adapterLog.slice(-80)}));
+    controller.on("adapterDisconnected", () => this.emit("status", {up: false, reason: "Lost the Zigbee adapter.", log: adapterLog.slice(-80), busyWith: this.lastSend && Date.now() - this.lastSend.at < 10e3 ? this.lastSend.ieee : undefined}));
     controller.on("permitJoinChanged", data => {this.joinOpen = !!data.permitted; this.emit("permitJoin", data.permitted ? data.time ?? 1 : 0)});
     controller.on("deviceJoined", data => this.emit("joined", data.device.ieeeAddr));
     controller.on("deviceLeave", data => this.emit("left", data.ieeeAddr));

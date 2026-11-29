@@ -8,6 +8,7 @@
   import DevicePanel from "./DevicePanel.svelte";
   import JoinBox from "./JoinBox.svelte";
   import GettingRunning from "./GettingRunning.svelte";
+  import AdapterTrouble from "./AdapterTrouble.svelte";
   import DeviceItem from "./DeviceItem.svelte";
   import Glance from "./Glance.svelte";
   import {summaryOf, KINDS} from "./summary.js";
@@ -103,6 +104,7 @@
     {#if joining}<JoinBox/>
     {:else if opened}<DevicePanel device={opened}/>
     {:else}
+      <AdapterTrouble/>
       {#if !view.hintsSeen.includes("hold") && accepted.length > 1}<div class="hint"><span class="t">Press and hold a device to choose several.</span><button onclick={() => seeHint("hold")}><Icon name="close" small/></button></div>{/if}
       {#if waiting.length}
         <div class="waiting card">
