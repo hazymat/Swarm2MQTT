@@ -27,7 +27,7 @@ export interface RadioEvents {
   delivery: [ieee: string, ok: boolean];
   resting: [ieee: string, until: number];
   stray: [ieee: string]; route: [path: string[], lastHopLqi: number];
-  joinInfo: [ieee: string, info: {parent?: string; sleepy?: boolean; router?: boolean; denied?: boolean}];
+  joinInfo: [ieee: string, info: {parent?: string; sleepy?: boolean; router?: boolean; denied?: boolean; fresh?: boolean}];
 }
 export abstract class Radio extends EventEmitter<RadioEvents> {
   abstract start(): Promise<void>;

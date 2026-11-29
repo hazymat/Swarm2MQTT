@@ -23,6 +23,7 @@ What Swarm2MQTT does that Zigbee2MQTT doesn't, or does for you where Zigbee2MQTT
 - **Zoom and pan** with the mouse wheel or by pinching, fitted to your devices.
 
 ## Joining and fixing devices
+- **Finish never cuts a device off mid-join.** Closing joining also takes away the temporary key a just-joined device needs for its security handshake, so Finish waits until any device that has only just joined has finished (up to a minute). Close joining too early in Zigbee2MQTT and a Zigbee 3.0 device can drop off 20 seconds later.
 - **Pairing steps for your model, in the app.** Type what you're adding and its pairing or reset steps show right there, from its zigbee2mqtt.io page. In Zigbee2MQTT you look them up yourself.
 - **New devices wait for you** in "Waiting for you" before anything is published.
 - **Finds devices that are on the network but missing from the list**, and adds them.

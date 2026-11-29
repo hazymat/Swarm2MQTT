@@ -28,7 +28,7 @@ const valueWords = (control: Control | undefined, value: unknown) => value === u
 const FORMAT_WORDS: Record<string, string> = {json: "one message", values: "one topic per value", both: "both"};
 const minutes = (ms?: number) => ms ? `${Math.round(ms / 60e3)} min` : "learnt";
 const listNames = (names: string[]) => names.length ? `${names.length} ${names.length === 1 ? "device" : "devices"}: ${names.slice(0, 4).join(", ")}${names.length > 4 ? ", …" : ""}` : "no devices";
-const LINK_SCAN_MS = 6 * 3600e3, WATCHED_SCAN_MS = 5 * 60e3, BACKUPS_KEPT = 14, REJOIN_SECONDS = 180;
+const JOIN_SETTLE_MS = 60e3, LINK_SCAN_MS = 6 * 3600e3, WATCHED_SCAN_MS = 5 * 60e3, BACKUPS_KEPT = 14, REJOIN_SECONDS = 180;
 export interface Prefs {batteryLeadDays: number; batteryPercent: number; stats: boolean; updateChannel: "stable" | "dev"}
 const DEFAULT_PREFS: Prefs = {batteryLeadDays: 21, batteryPercent: 10, stats: false, updateChannel: "stable"};
 export type Op = {op: "device"; ieee: string; fields: Partial<DeviceRow>} | {op: "setting"; key: string; value: unknown} | {op: "group"; group: GroupRow | null; id: number} | {op: "scene"; scene: any; id: number} | {op: "bind"; from: string; to: string; remove: boolean} | {op: "rejoin"; row: DeviceRow} | {op: "remove"; ieee: string} | {op: "values"; ieee: string; values: Record<string, unknown>} | {op: "reporting"; ieee: string; level: ReportLevel};
@@ -112,7 +112,7 @@ export class App extends EventEmitter {
     radio.on("signal", (ieee, rssi, lqi) => {this.joinWatch.heard(ieee, rssi, lqi); if (rssi !== undefined) this.signals.set(ieee, {rssi, lqi, at: Date.now()})});
     radio.on("delivery", (ieee, ok) => this.joinWatch.delivered(ieee, ok));
     radio.on("resting", ieee => {const device = this.store.device(ieee); if (device) this.log("info", `${device.name} isn't answering, so Swarm2MQTT's own checks on it pause and try again later. Anything you send it still goes, and it's back to normal as soon as it's heard.`, ieee)});
-    radio.on("joinInfo", (ieee, info) => {this.moved(ieee, info.parent); if (this.joinWatch.watching(ieee) || this.joinEndsAt > Date.now()) this.joinWatch.set(ieee, info)});
+    radio.on("joinInfo", (ieee, info) => {if (info.fresh) this.unreset.delete(ieee); /* it was reset after all */ this.moved(ieee, info.parent); if (this.joinWatch.watching(ieee) || this.joinEndsAt > Date.now()) this.joinWatch.set(ieee, info)});
     radio.on("stray", ieee => {this.strays.add(ieee); this.scanSoon = true});
     radio.on("route", (path, lastHopLqi) => this.routeSeen(path, lastHopLqi));
     radio.on("joined", ieee => this.onJoined(ieee));
@@ -171,7 +171,7 @@ export class App extends EventEmitter {
   }
   onJoined(ieee: string) {
     if (!this.joinFound.includes(ieee)) this.joinFound.push(ieee);
-    this.joinWatch.step(ieee, "joined");
+    this.joinWatch.step(ieee, "joined"); this.recentJoins.set(ieee, Date.now());
     const radioDevice = this.radio?.list().find(candidate => candidate.ieee === ieee);
     const device = radioDevice ? this.upsert(radioDevice, true) : undefined;
     const stray = this.strays.delete(ieee), notReset = this.unreset.delete(ieee);
@@ -406,7 +406,20 @@ export class App extends EventEmitter {
   // Anywhere = the adapter and every plug, except plugs whose own link is bad: a device joining through one of those never finishes (messages to it get lost)
   joinSkipped: string[] = [];
   weakRouter(device: DeviceRow) {const health = this.healthOf(device), signal = this.signals.get(device.ieee), direct = (this.parents().get(device.ieee) ?? this.stickIeee()) === this.stickIeee(); return !health.online || health.status === "bad" || direct && !!signal && signal.rssi < -85} // the adapter measures only the last hop, so its own signal counts only when it talks to the adapter directly
+  // Closing joining also takes away the temporary key a device that has only just joined still needs to finish its
+  // security handshake; a Zigbee 3.0 device that can't finish leaves about 20 s later. So Finish waits (up to a minute
+  // after the last device joined) until every device that joined in that time has finished, then closes.
+  recentJoins = new Map<string, number>(); closing?: {until: number; waitingFor: string[]}; closeTimer?: NodeJS.Timeout;
+  stillJoining() {const now = Date.now(); return Array.from(this.recentJoins).filter(([ieee, at]) => now - at < JOIN_SETTLE_MS && !["ready", "failed", "stuck"].includes(this.joinWatch.reports.get(ieee)?.outcome ?? "")).map(([ieee]) => ieee)}
   async join(seconds: number, via?: string) {
+    clearTimeout(this.closeTimer); this.closing = undefined;
+    if (!seconds && this.joinEndsAt > Date.now() && this.stillJoining().length) {
+      const waitingFor = this.stillJoining(), until = waitingFor.reduce((latest, ieee) => Math.max(latest, this.recentJoins.get(ieee)! + JOIN_SETTLE_MS), 0);
+      this.closing = {until, waitingFor}; this.changed();
+      const check = () => {if (!this.closing) return; if (Date.now() >= this.closing.until || !this.stillJoining().length) {this.join(0).catch(() => {}); return} this.closing.waitingFor = this.stillJoining(); this.changed(); this.closeTimer = setTimeout(check, 2000)};
+      this.closeTimer = setTimeout(check, 2000);
+      return;
+    }
     const wasOpen = this.joinEndsAt > Date.now(), toAdapter = !!via && via === this.stickIeee(), routers = this.store.devices().filter(device => device.kind === "router" && device.status === "accepted");
     const skipped = !via && seconds ? routers.filter(device => this.weakRouter(device)) : [];
     const target = toAdapter ? "adapter" : via ? via : skipped.length ? ["adapter"].concat(routers.filter(device => !skipped.includes(device)).map(device => device.ieee)) : undefined;
@@ -622,7 +635,7 @@ export class App extends EventEmitter {
     const devices = this.store.devices(), parents = this.parents(), all = new Map(devices.map(device => [device.ieee, device])), latest = this.store.linksAt();
     return {
       version: VERSION, whatsNew: this.whatsNew, update: this.update, sim: this.sim, radio: this.radioStatus.up || this.sim ? this.radioStatus : Object.assign({}, this.radioStatus, {log: adapterLog.slice(-40)}), mqtt: {connected: this.mqtt.connected, error: this.mqtt.error, settings: Object.assign({}, this.mqttSettings, {password: this.mqttSettings.password ? "••••" : ""})}, prefs: this.prefs, stickSet: !!this.stick || this.sim, stick: this.stick ? {path: this.stick.path, adapter: this.stick.adapter} : null,
-      join: {endsAt: this.joinEndsAt, found: this.joinFound, via: this.joinVia, skipped: this.joinSkipped, moving: this.moving && this.moving.until > Date.now() ? this.moving : undefined},
+      join: {endsAt: this.joinEndsAt, closing: this.closing ? {until: this.closing.until, waitingFor: this.closing.waitingFor.map(ieee => this.store.device(ieee)?.name ?? "a new device")} : undefined, found: this.joinFound, via: this.joinVia, skipped: this.joinSkipped, moving: this.moving && this.moving.until > Date.now() ? this.moving : undefined},
       // how each recent join went, with the verdict in plain words (names filled in)
       joinReports: Array.from(this.joinWatch.reports.values()).map(report => Object.assign({}, report, {verdict: diagnose(report, ieee => ieee ? this.store.device(ieee)?.name ?? ieee : "the adapter")})),
       devices: devices.map(device => Object.assign({}, device, {gaps: undefined, health: this.healthOf(device, parents, all), parent: parents.get(device.ieee), lqi: latest.links.find(link => link.child === device.ieee)?.lqi, rssi: this.signals.get(device.ieee)?.rssi, lastSent: this.mqtt.lastSent(device.ieee), ota: this.radio?.canUpdateFirmware(device.ieee) ?? false, reportable: this.radio?.canSetReporting(device.ieee) ?? false, pending: this.pending.get(device.ieee), firmwareProgress: this.firmwareProgress.get(device.ieee)})),

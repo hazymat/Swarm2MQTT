@@ -214,3 +214,17 @@ test("a device that stops answering gets a rest from background traffic, longer 
   radio.noteDelivery("0x1", true);
   assert.equal(radio.resting("0x1"), false, "an answer ends the rest");
 });
+
+test("Finish waits for a device that has only just joined to finish its handshake, then closes", {timeout: 30e3}, async () => {
+  const app = new App(mkdtempSync(`${tmpdir()}/s2m-`), true);
+  await app.start();
+  try {
+    await app.join(240);
+    app.recentJoins.set("0xnew", Date.now()); app.joinWatch.report("0xnew");
+    await app.join(0);
+    assert.ok(app.closing, "still open while it finishes"); assert.ok(app.joinEndsAt > Date.now());
+    app.joinWatch.report("0xnew").outcome = "ready";
+    const started = Date.now(); while (app.joinEndsAt && Date.now() - started < 8000) await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(app.joinEndsAt, 0, "closed once it was ready"); assert.equal(app.closing, undefined);
+  } finally {await app.stop()}
+});

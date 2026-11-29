@@ -92,7 +92,7 @@ const emitEzsp = Ezsp.prototype.emit;
 Ezsp.prototype.emit = function (name: string, ...args: any[]) {
   try {
     if (name === "messageSent" && args[1] === 0 /* direct unicast */) {const ieee = ieeeOf(args[2]); if (ieee) {current?.emit("delivery", ieee, args[0] === 0); current?.noteDelivery(ieee, args[0] === 0)}}
-    if (name === "trustCenterJoin" && args[2] !== 2 /* not "left" */) {const [, eui64, , decision, parentNwk] = args; current?.emit("joinInfo", String(eui64), {parent: parentNwk === 0 ? undefined : ieeeOf(parentNwk), denied: decision === 2})}
+    if (name === "trustCenterJoin" && args[2] !== 2 /* not "left" */) {const [, eui64, , decision, parentNwk] = args; current?.emit("joinInfo", String(eui64), {parent: parentNwk === 0 ? undefined : ieeeOf(parentNwk), denied: decision === 2, fresh: args[2] === 1 /* a new join, not a rejoin with the network it already had */})}
   } catch {}
   return emitEzsp.call(this, name, ...args);
 };
