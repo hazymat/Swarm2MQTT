@@ -454,6 +454,13 @@
   "prerelease": true,
   "published": "2026-11-29T23:25:08Z"
  },
+ "v0.1.71": {
+  "assets": {
+   "swarm2mqtt-v0.1.71.tar.gz": 2
+  },
+  "prerelease": true,
+  "published": "2026-11-30T00:30:57Z"
+ },
  "v0.1.8": {
   "assets": {
    "swarm2mqtt-v0.1.8.tar.gz": 1
