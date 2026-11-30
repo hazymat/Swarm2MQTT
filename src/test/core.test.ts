@@ -215,6 +215,16 @@ test("a device that stops answering gets a rest from background traffic, longer 
   assert.equal(radio.resting("0x1"), false, "an answer ends the rest");
 });
 
+test("library events also run the device's own setup, so private clusters (Sonoff TRVZB) are known before writing", async () => {
+  const {HerdsmanRadio} = await import("../radio/herdsman.js");
+  const radio = new HerdsmanRadio({path: "tcp://127.0.0.1:1", adapter: "ember", panId: 1, extendedPanId: [1, 2, 3, 4, 5, 6, 7, 8], channel: 11, networkKey: Array(16).fill(1)}, mkdtempSync(`${tmpdir()}/s2m-`));
+  const seen: string[] = [], device = {ieeeAddr: "0xtrv", customClusters: {}, manufacturerID: 0, modelID: "TRVZB"};
+  (radio as any).definitions.set("0xtrv", {onEvent: (event: any) => {seen.push(event.type); assert.equal(event.data.device, device)}});
+  radio.libraryEvent("start", device);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(seen, ["start"]);
+});
+
 test("Finish waits for a device that has only just joined to finish its handshake, then closes", {timeout: 30e3}, async () => {
   const app = new App(mkdtempSync(`${tmpdir()}/s2m-`), true);
   await app.start();

@@ -186,6 +186,9 @@ export class HerdsmanRadio extends Radio {
   libraryEvent(type: string, device: any, extra: Record<string, unknown> = {}) {
     const data = Object.assign({device, deviceExposesChanged: () => {}, state: this.states.get(device.ieeeAddr) ?? {}, options: {}}, extra);
     Promise.resolve(zhc.onEvent({type, data} as any)).catch(() => {});
+    // the device's own setup too, e.g. Sonoff TRVZB's private cluster: without it, writing external temperature, open window or child lock fails
+    const definition: any = this.definitions.get(device.ieeeAddr);
+    if (definition?.onEvent) Promise.resolve().then(() => definition.onEvent({type, data})).catch(() => {});
   }
   kindOf(device: any): Kind {return device.type === "Coordinator" ? "stick" : device.type === "Router" ? "router" : "battery"}
   describe(device: any): RadioDevice {

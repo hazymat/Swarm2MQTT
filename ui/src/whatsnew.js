@@ -2,6 +2,7 @@
 //   text  one plain line: what changed and where
 //   go    page for Show me; at  the element that pulses (no at: no Show me)
 export const WHATS_NEW = [
+  {id: 61, text: "Sonoff TRVZB radiator valves: External temperature, Temperature sensor, Open window, Child lock and the other valve settings can now be changed. Before, changing them said UNSUPPORTED_CLUSTER, because the valve's own settings weren't loaded when Swarm2MQTT started. The same fix applies to any other device that has settings of its own maker."},
   {id: 60, text: "Find it: on a device's page, under its name, Find it makes the device blink (or beep) for 15 seconds so you can see which one it is, with More time and Stop. A battery device that's asleep blinks when it next wakes. Only devices that can do it show the button. You can also choose several on Home and press Find them.", go: "home"},
   {id: 59, text: "If the Zigbee adapter dropped out several times, or for a long while, when you weren't looking, Home now tells you next time: how often, how long, which device it was busy with, and what helps. Tap i for the times. A single quick blip isn't mentioned. Settings › Zigbee adapter shows the same.", go: "home"},
   {id: 58, text: "Adding devices: pressing Finish straight after a device appears no longer makes it drop off 20 seconds later. Finish now waits until any device that has just joined has finished its security handshake (up to a minute), and the pill says who it's waiting for."},
