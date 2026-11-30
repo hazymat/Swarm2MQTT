@@ -274,7 +274,7 @@ export class App extends EventEmitter {
     // heard, but what's sent to it mostly doesn't arrive: a one-way weak link, usually to the device it talks through
     else if (result.status === "ok" && result.online) {
       const hour = this.sendStats(device.ieee, 3600e3), total = hour.ok + hour.failed, parent = parents.get(device.ieee);
-      if (hour.failed >= SEND_FAILS_WARN && hour.failed * 2 >= total) {result.status = "warn"; result.reason = `It's heard, but ${hour.failed} of ${total} messages to it in the last hour didn't get through. Usually its link to ${parent && parent !== stickIeee ? all.get(parent)?.name ?? "its router" : "the adapter"} is weak one way: move it to a plug nearer to it (Talks through, below).`; result.fix = "sends"}
+      if (hour.failed >= SEND_FAILS_WARN && hour.failed * 2 >= total) {result.status = "warn"; result.reason = `It's heard, but ${hour.failed} of ${total} messages to it in the last hour didn't get through. Usually its link${!parent ? "" : parent === stickIeee ? " to the adapter" : ` to ${all.get(parent)?.name ?? "its router"}`} is weak one way: move it to a plug nearer to it (Talks through, below).`; result.fix = "sends"}
     }
     return result;
   }
