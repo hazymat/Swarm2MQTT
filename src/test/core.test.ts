@@ -211,8 +211,12 @@ test("a device that stops answering gets a rest from background traffic, longer 
   const first = radio.rest.get("0x1")!.until; radio.noteDelivery("0x1", false);
   assert.ok(radio.rest.get("0x1")!.until > first, "each miss rests it longer"); assert.equal(rested.length, 1, "said once");
   await assert.rejects(radio.ping("0x1"), /rest/);
+  radio.heard("0x1");
+  assert.equal(radio.resting("0x1"), false, "hearing it ends the rest");
+  const before = radio.rest.get("0x1")!.fails; radio.noteDelivery("0x1", false);
+  assert.equal(radio.resting("0x1"), true, "heard but still unreachable: straight back to resting"); assert.equal(radio.rest.get("0x1")!.fails, before + 1, "and for longer"); assert.equal(rested.length, 1, "still said once");
   radio.noteDelivery("0x1", true);
-  assert.equal(radio.resting("0x1"), false, "an answer ends the rest");
+  assert.equal(radio.resting("0x1"), false, "an answer ends the rest"); assert.equal(radio.rest.get("0x1"), undefined, "and clears the count");
 });
 
 test("library events also run the device's own setup, so private clusters (Sonoff TRVZB) are known before writing", async () => {
@@ -266,5 +270,23 @@ test("Find it: a plug blinks at once, a sleeping valve blinks when it next wakes
     assert.deepEqual(await app.identify(valve!.ieee, 15), {waiting: true});
     const started = Date.now(); while (!app.findState(valve!.ieee)?.until && Date.now() - started < 12000) await new Promise(resolve => setTimeout(resolve, 200));
     assert.ok(app.findState(valve!.ieee)?.until, "blinked once it woke");
+  } finally {await app.stop()}
+});
+
+test("a device that's heard but mostly can't be reached is a warning, with the counts on its page; a repeated line is logged once", async () => {
+  const app = new App(mkdtempSync(`${tmpdir()}/s2m-`), true);
+  await app.start();
+  try {
+    const plug = (app.snapshot().devices as any[]).find(device => device.kind === "router")!, row = app.store.device(plug.ieee)!;
+    row.last_seen = Date.now(); app.store.saveDevice(row);
+    for (let i = 0; i < 4; i++) app.noteSend(plug.ieee, true);
+    for (let i = 0; i < 5; i++) app.noteSend(plug.ieee, false);
+    assert.equal(app.healthOf(app.store.device(plug.ieee)!).status, "ok", "a few misses are not enough");
+    app.noteSend(plug.ieee, false); app.noteSend(plug.ieee, false);
+    const health = app.healthOf(app.store.device(plug.ieee)!);
+    assert.equal(health.status, "warn"); assert.match(health.reason!, /7 of 11 messages/);
+    assert.deepEqual((app.snapshot().devices as any[]).find(device => device.ieee === plug.ieee).sends, {ok: 4, failed: 7});
+    const first = app.log("warn", "same line", plug.ieee), second = app.log("warn", "same line", plug.ieee);
+    assert.equal(first.id, second.id);
   } finally {await app.stop()}
 });

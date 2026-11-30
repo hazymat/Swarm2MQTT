@@ -143,7 +143,7 @@ Applied here:
 - **Find it** under the name, only for devices with the Identify cluster: blinks or beeps for 15 s, with a countdown, More time and Stop. A sleeping battery device gets it when it next wakes (waits up to 10 min, says so). Not answering: "Couldn't reach it, so it can't blink." Also on the Home selection bar (Find it / Find them).
 - **Controls** generated from the device library: switches, sliders, colour, readings.
 - **Health line:** "Fine", or the reason and one Fix button (§5).
-- **How it connects:** "Talks through Hall plug → adapter". Plain words, mirrors the map.
+- **How it connects:** "Talks through Hall plug → adapter". Plain words, mirrors the map. Messages to it over 24 h: how many got through and how many didn't. Heard, but 6+ failed in the last hour and at least half: amber, "It's heard, but 7 of 11 messages to it… didn't get through", move it to a nearer plug.
 - **Route strip:** 30 days as a bar, one segment per router it used, gaps where offline; every colour named on tap. Tap a point to rewind the map there.
 - **Signal graph:** each link's quality over 30 days.
 - **Check-ins:** what was learnt, e.g. "Usually reports every 12 min (learnt over 9 days). Counted offline after 40 min of silence." Small chart of recent gaps. "Learning…" with the fallback times until enough check-ins. Override allowed, undoable.

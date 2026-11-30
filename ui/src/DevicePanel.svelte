@@ -173,6 +173,7 @@
       {/each}
     </div>
     {#if strip.tints.size}<div class="keys">{#each Array.from(strip.tints) as [parent, tint]}<span><i style="background:{tint}"></i>{nameOf(parent)}</span>{/each}<span><i class="gap"></i>Not seen</span></div>{/if}
+    {#if device.sends?.ok + device.sends?.failed}<p class="small sends">Messages to it, last 24 hours: {device.sends.ok} got through{#if device.sends.failed}, <b class:badtext={device.sends.failed * 4 >= device.sends.ok + device.sends.failed}>{device.sends.failed} didn't</b>{/if}.</p>{/if}
     {#if weak}<p class="note small">Its own link to {nameOf(device.parent)} is {HOP_WORDS[ownHop.bars].toLowerCase()}. What holds it back is {weak.device.name} to {nameOf(weak.device.parent ?? snap.stickIeee)} ({HOP_WORDS[weak.hop.bars].toLowerCase()}): a plug between them, or moving {weak.device.name}, would help everything that talks through it.</p>{/if}
     <h3 style="margin-top:10px">Signal {#if device.parent && device.parent !== snap.stickIeee}<span class="faint">{HOP_WORDS[ownHop.bars]} to {nameOf(device.parent)}{ownHop.text ? ` · ${ownHop.text}` : ""}</span>{:else if device.rssi != null}<span class="faint">{rssiWord(device.rssi)}, {device.rssi} dBm{device.state.linkquality != null ? ` · link quality ${device.state.linkquality} of 255` : ""}</span>{:else}<span class="faint">link quality {device.state.linkquality ?? device.lqi ?? "–"} of 255</span>{/if}</h3>
     <Spark points={signal} min={0} max={255} height={36} label="Signal over 30 days"/>
@@ -248,6 +249,7 @@
   .panel{padding:16px;display:flex;flex-direction:column;gap:12px;container-type:inline-size;min-width:0}
   .top{display:flex}
   .ptop{display:flex;gap:14px;align-items:center}
+  .sends{margin:6px 0 0;color:var(--muted)}.sends b{font-weight:500;color:var(--text)}.sends b.badtext{color:var(--red)}
   .title{flex:1;min-width:0}
   .name{font-size:21px;font-weight:500;display:flex;align-items:center;gap:6px;text-align:left}
   .name :global(.icon){opacity:.5}

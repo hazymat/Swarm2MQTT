@@ -106,7 +106,8 @@ Ezsp.prototype.emit = function (name: string, ...args: any[]) {
 // A device that stops answering gets a rest from background traffic (map checks, read-backs, join retries, pings): every
 // unanswered message keeps the adapter busy retrying and finding routes, and a stream of them can make it stop answering us
 // ("ERROR_EXCEEDED_MAXIMUM_ACK_TIMEOUT_COUNT"), dropping the whole network for a few seconds. After 3 failed sends in a row it rests
-// 30 s, then 1, 2, 4… up to 30 minutes; it's back the moment it's heard. What you send yourself always goes.
+// 30 s, then 1, 2, 4… up to 30 minutes. Hearing it ends the rest, but only a message that gets through clears the count: a device
+// that's heard but can't be reached (a one-way weak link) goes straight back to resting, for longer each time. What you send yourself always goes.
 const REST_AFTER = 3, REST_FIRST_MS = 30e3, REST_LONGEST_MS = 1800e3;
 export class HerdsmanRadio extends Radio {
   rest = new Map<string, {fails: number; until: number}>(); lastSend?: {ieee: string; at: number};
@@ -118,6 +119,7 @@ export class HerdsmanRadio extends Radio {
     this.rest.set(ieee, entry);
   }
   resting(ieee: string) {return (this.rest.get(ieee)?.until ?? 0) > Date.now()}
+  heard(ieee: string) {const entry = this.rest.get(ieee); if (entry) entry.until = 0; this.emit("heard", ieee)}
   controller?: Controller;
   definitions = new Map<string, any>();
   states = new Map<string, Record<string, unknown>>();
@@ -137,7 +139,7 @@ export class HerdsmanRadio extends Radio {
     controller.on("permitJoinChanged", data => {this.joinOpen = !!data.permitted; this.emit("permitJoin", data.permitted ? data.time ?? 1 : 0)});
     controller.on("deviceJoined", data => this.emit("joined", data.device.ieeeAddr));
     controller.on("deviceLeave", data => this.emit("left", data.ieeeAddr));
-    controller.on("lastSeenChanged", data => {this.rest.delete(data.device.ieeeAddr); this.emit("heard", data.device.ieeeAddr)});
+    controller.on("lastSeenChanged", data => this.heard(data.device.ieeeAddr));
     controller.on("deviceInterview", async data => {
       if (data.status === "successful") {await this.resolve(data.device); await this.configure(data.device)}
       this.emit("interview", data.device.ieeeAddr, data.status);

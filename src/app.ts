@@ -28,6 +28,7 @@ const valueWords = (control: Control | undefined, value: unknown) => value === u
 const FORMAT_WORDS: Record<string, string> = {json: "one message", values: "one topic per value", both: "both"};
 const minutes = (ms?: number) => ms ? `${Math.round(ms / 60e3)} min` : "learnt";
 const listNames = (names: string[]) => names.length ? `${names.length} ${names.length === 1 ? "device" : "devices"}: ${names.slice(0, 4).join(", ")}${names.length > 4 ? ", …" : ""}` : "no devices";
+const SEND_FAILS_WARN = 6; // failed messages in an hour, at least half of those sent, before a device that's heard is called hard to reach
 const FIND_WAIT_MS = 600e3; // how long a sleeping device's Find it waits for it to wake
 const JOIN_SETTLE_MS = 60e3, LINK_SCAN_MS = 6 * 3600e3, WATCHED_SCAN_MS = 5 * 60e3, BACKUPS_KEPT = 14, REJOIN_SECONDS = 180;
 export interface Prefs {batteryLeadDays: number; batteryPercent: number; stats: boolean; updateChannel: "stable" | "dev"}
@@ -111,8 +112,8 @@ export class App extends EventEmitter {
     radio.on("joinStep", (ieee, step) => {if (step === "ready" && this.radio?.list().find(device => device.ieee === ieee)?.model) this.joinWatch.step(ieee, "identified"); this.joinWatch.step(ieee, step)}); // some devices give their model before the step the log names (Tuya), so a finished join with a model counts
     radio.on("joinFailed", (ieee, error) => this.joinWatch.fail(ieee, this.joinWatch.reports.get(ieee)?.failing?.step ?? "identified", error ?? "no answer"));
     radio.on("signal", (ieee, rssi, lqi) => {this.joinWatch.heard(ieee, rssi, lqi); if (rssi !== undefined) this.signals.set(ieee, {rssi, lqi, at: Date.now()})});
-    radio.on("delivery", (ieee, ok) => this.joinWatch.delivered(ieee, ok));
-    radio.on("resting", ieee => {const device = this.store.device(ieee); if (device) this.log("info", `${device.name} isn't answering, so Swarm2MQTT's own checks on it pause and try again later. Anything you send it still goes, and it's back to normal as soon as it's heard.`, ieee)});
+    radio.on("delivery", (ieee, ok) => {this.joinWatch.delivered(ieee, ok); this.noteSend(ieee, ok)});
+    radio.on("resting", ieee => {const device = this.store.device(ieee), last = this.restLogged.get(ieee) ?? 0; if (Date.now() - last < 6 * 3600e3) return; this.restLogged.set(ieee, Date.now()); if (device) this.log("info", `${device.name} isn't answering, so Swarm2MQTT's own checks on it pause and try again later. Anything you send it still goes, and it's back to normal as soon as it's heard.`, ieee)});
     radio.on("joinInfo", (ieee, info) => {if (info.fresh) this.unreset.delete(ieee); /* it was reset after all */ this.moved(ieee, info.parent); if (this.joinWatch.watching(ieee) || this.joinEndsAt > Date.now()) this.joinWatch.set(ieee, info)});
     radio.on("stray", ieee => {this.strays.add(ieee); this.scanSoon = true});
     radio.on("route", (path, lastHopLqi) => this.routeSeen(path, lastHopLqi));
@@ -256,6 +257,10 @@ export class App extends EventEmitter {
 
   // Health uses the latest mesh snapshot for "talks through"
   parents(): Map<string, string> {const map = new Map<string, string>(); for (const link of this.store.linksAt().links) map.set(link.child, link.parent); return map}
+  // messages to each device that got through or didn't, over the last day (shown on its page; many failing makes it a warning)
+  sends = new Map<string, {ts: number; ok: boolean}[]>(); restLogged = new Map<string, number>();
+  noteSend(ieee: string, ok: boolean) {const list = this.sends.get(ieee) ?? [], now = Date.now(); list.push({ts: now, ok}); while (list.length && (now - list[0].ts > 864e5 || list.length > 2000)) list.shift(); this.sends.set(ieee, list)}
+  sendStats(ieee: string, ms: number) {const since = Date.now() - ms, stats = {ok: 0, failed: 0}; for (const send of this.sends.get(ieee) ?? []) if (send.ts >= since) send.ok ? stats.ok++ : stats.failed++; return stats}
   healthOf(device: DeviceRow, parents = this.parents(), devices?: Map<string, DeviceRow>): Health {
     const all = devices ?? new Map(this.store.devices().map(row => [row.ieee, row])), now = Date.now(), prefs = this.prefs;
     const stickIeee = this.stickIeee();
@@ -266,6 +271,11 @@ export class App extends EventEmitter {
     if (report && (report.outcome === "failed" || report.outcome === "stuck" || report.outcome === "left") && result.status !== "waiting") {const verdict = diagnose(report); result.status = "warn"; result.reason = `Didn't finish joining: ${verdict?.headline ?? "stopped answering"}.`; result.fix = "join"}
     // never said what it is (joined half-way, here or before the move): the fix is to start it again
     else if (!device.model && device.status === "accepted" && result.status !== "bad") {result.status = "warn"; result.reason = "Never finished joining: it hasn't said what it is."; result.fix = "start-again"}
+    // heard, but what's sent to it mostly doesn't arrive: a one-way weak link, usually to the device it talks through
+    else if (result.status === "ok" && result.online) {
+      const hour = this.sendStats(device.ieee, 3600e3), total = hour.ok + hour.failed, parent = parents.get(device.ieee);
+      if (hour.failed >= SEND_FAILS_WARN && hour.failed * 2 >= total) {result.status = "warn"; result.reason = `It's heard, but ${hour.failed} of ${total} messages to it in the last hour didn't get through. Usually its link to ${parent && parent !== stickIeee ? all.get(parent)?.name ?? "its router" : "the adapter"} is weak one way: move it to a plug nearer to it (Talks through, below).`; result.fix = "sends"}
+    }
     return result;
   }
   stickIeee() {const links = this.store.linksAt().links, children = new Set(links.map(link => link.child)); return links.find(link => !children.has(link.parent))?.parent ?? "stick"}
@@ -677,7 +687,13 @@ export class App extends EventEmitter {
     setTimeout(() => process.exit(75), 500);
   }
 
-  log(level: "info" | "warn" | "bad", text: string, ieee?: string, tech?: string) {const event = this.store.log(level, text, ieee, tech); this.emit("event", event); return event}
+  // the same line for the same device within a minute is one event, not nine
+  lastLog?: {key: string; at: number; event: any};
+  log(level: "info" | "warn" | "bad", text: string, ieee?: string, tech?: string) {
+    const key = `${level}|${ieee}|${text}`, now = Date.now();
+    if (this.lastLog?.key === key && now - this.lastLog.at < 60e3) return this.lastLog.event;
+    const event = this.store.log(level, text, ieee, tech); this.lastLog = {key, at: now, event}; this.emit("event", event); return event;
+  }
   tele() {const devices = this.store.devices().filter(device => device.status === "accepted"), parents = this.parents(), all = new Map(devices.map(device => [device.ieee, device])); return {uptime: Math.round((Date.now() - this.startedAt) / 1000), adapter: this.radioStatus.up ? "up" : "down", devices_online: devices.filter(device => this.healthOf(device, parents, all).online).length, devices_total: devices.length, version: VERSION}}
   // debounced "something changed" so the page redraws once, not per message
   changeTimer?: NodeJS.Timeout;
@@ -689,7 +705,7 @@ export class App extends EventEmitter {
       adapterTrouble: this.adapterTrouble(), join: {endsAt: this.joinEndsAt, closing: this.closing ? {until: this.closing.until, waitingFor: this.closing.waitingFor.map(ieee => this.store.device(ieee)?.name ?? "a new device")} : undefined, found: this.joinFound, via: this.joinVia, skipped: this.joinSkipped, moving: this.moving && this.moving.until > Date.now() ? this.moving : undefined},
       // how each recent join went, with the verdict in plain words (names filled in)
       joinReports: Array.from(this.joinWatch.reports.values()).map(report => Object.assign({}, report, {verdict: diagnose(report, ieee => ieee ? this.store.device(ieee)?.name ?? ieee : "the adapter")})),
-      devices: devices.map(device => Object.assign({}, device, {gaps: undefined, health: this.healthOf(device, parents, all), parent: parents.get(device.ieee), lqi: latest.links.find(link => link.child === device.ieee)?.lqi, rssi: this.signals.get(device.ieee)?.rssi, lastSent: this.mqtt.lastSent(device.ieee), ota: this.radio?.canUpdateFirmware(device.ieee) ?? false, reportable: this.radio?.canSetReporting(device.ieee) ?? false, findable: this.radio?.canIdentify(device.ieee) ?? false, find: this.findState(device.ieee), pending: this.pending.get(device.ieee), firmwareProgress: this.firmwareProgress.get(device.ieee)})),
+      devices: devices.map(device => Object.assign({}, device, {gaps: undefined, health: this.healthOf(device, parents, all), parent: parents.get(device.ieee), lqi: latest.links.find(link => link.child === device.ieee)?.lqi, rssi: this.signals.get(device.ieee)?.rssi, lastSent: this.mqtt.lastSent(device.ieee), ota: this.radio?.canUpdateFirmware(device.ieee) ?? false, reportable: this.radio?.canSetReporting(device.ieee) ?? false, findable: this.radio?.canIdentify(device.ieee) ?? false, sends: this.sendStats(device.ieee, 864e5), find: this.findState(device.ieee), pending: this.pending.get(device.ieee), firmwareProgress: this.firmwareProgress.get(device.ieee)})),
       stickIeee: this.stickIeee(), links: latest, scan: Object.assign({}, this.scan, {finishedAt: this.scan.finishedAt ?? this.store.get<number | undefined>("lastScan", undefined)}), groups: this.store.groups(), scenes: this.store.scenes(), bindings: this.store.bindings(),
       undo: this.store.undoList(300), changes: this.meshChanges(), backups: this.backups().map(entry => ({name: entry.name, ts: entry.ts, reason: entry.reason})),
     };
