@@ -4,7 +4,7 @@ import type {DeviceRow} from "./store.js";
 export const FALLBACK_OFFLINE = {router: 10 * 60e3, battery: 25 * 3600e3, stick: 10 * 60e3};
 export const MIN_SAMPLES = 8, LEARN_SPAN = 864e5, FLOOR_OFFLINE = {router: 10 * 60e3, battery: 2 * 3600e3, stick: 10 * 60e3};
 export interface CheckIns {learnt: boolean; samples: number; typicalMs?: number; offlineAfterMs: number; source: "learnt" | "fallback" | "override"; recentGaps: number[]}
-export interface Health {online: boolean; status: "ok" | "warn" | "bad" | "waiting" | "new"; reason?: string; fix?: string; cutOffBy?: string; checkIns: CheckIns; battery?: {percent: number; daysLeft?: number; warn: boolean}}
+export interface Health {online: boolean; status: "ok" | "warn" | "bad" | "waiting" | "new"; reason?: string; fix?: string; cutOffBy?: string; stuckOn?: string; better?: string; unreachable?: boolean; checkIns: CheckIns; battery?: {percent: number; daysLeft?: number; warn: boolean}}
 
 const quantile = (sorted: number[], fraction: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))];
 export function checkIns(device: DeviceRow): CheckIns {

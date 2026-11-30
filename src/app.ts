@@ -28,6 +28,7 @@ const valueWords = (control: Control | undefined, value: unknown) => value === u
 const FORMAT_WORDS: Record<string, string> = {json: "one message", values: "one topic per value", both: "both"};
 const minutes = (ms?: number) => ms ? `${Math.round(ms / 60e3)} min` : "learnt";
 const listNames = (names: string[]) => names.length ? `${names.length} ${names.length === 1 ? "device" : "devices"}: ${names.slice(0, 4).join(", ")}${names.length > 4 ? ", …" : ""}` : "no devices";
+const WEAK_LQI = 80, WEAK_RSSI = -85; // a hop below this is weak
 const SEND_FAILS_WARN = 6; // failed messages in an hour, at least half of those sent, before a device that's heard is called hard to reach
 const FIND_WAIT_MS = 600e3; // how long a sleeping device's Find it waits for it to wake
 const JOIN_SETTLE_MS = 60e3, LINK_SCAN_MS = 6 * 3600e3, WATCHED_SCAN_MS = 5 * 60e3, BACKUPS_KEPT = 14, REJOIN_SECONDS = 180;
@@ -260,6 +261,21 @@ export class App extends EventEmitter {
   // messages to each device that got through or didn't, over the last day (shown on its page; many failing makes it a warning)
   sends = new Map<string, {ts: number; ok: boolean}[]>(); restLogged = new Map<string, number>();
   noteSend(ieee: string, ok: boolean) {const list = this.sends.get(ieee) ?? [], now = Date.now(); list.push({ts: now, ok}); while (list.length && (now - list[0].ts > 864e5 || list.length > 2000)) list.shift(); this.sends.set(ieee, list)}
+  // a device stuck on a weak router: which one, and which stronger router to hope it picks instead (one it has used before,
+  // else one named like it, e.g. both "3f_…", else the strongest), so the advice can name both
+  stuckAdvice(device: DeviceRow, parents: Map<string, string>, all: Map<string, DeviceRow>, stickIeee?: string): {weakParent?: string; better?: string} {
+    const history = this.store.linkHistory(device.ieee), parent = parents.get(device.ieee) ?? history[history.length - 1]?.parent;
+    if (!parent || parent === stickIeee || all.get(parent)?.kind !== "router") return {};
+    const lqi = history.filter(link => link.parent === parent).slice(-3).map(link => link.lqi).filter(value => value != null);
+    const uplink = (ieee: string) => {const rssi = this.signals.get(ieee)?.rssi; return rssi ?? -100};
+    const weakHop = lqi.length > 0 && Math.max(...lqi) < WEAK_LQI, weakUp = uplink(parent) <= WEAK_RSSI;
+    if (!weakHop && !weakUp) return {};
+    const used = new Set(history.map(link => link.parent)), prefix = device.name.split(/[_\s-]/)[0].toLowerCase();
+    const candidates = Array.from(all.values()).filter(other => other.kind === "router" && other.ieee !== parent && other.status === "accepted" && uplink(other.ieee) > WEAK_RSSI && !!other.last_seen && Date.now() - other.last_seen < 3600e3);
+    const score = (other: DeviceRow) => (used.has(other.ieee) ? 1000 : 0) + (other.name.split(/[_\s-]/)[0].toLowerCase() === prefix ? 500 : 0) + uplink(other.ieee);
+    candidates.sort((a, b) => score(b) - score(a));
+    return {weakParent: parent, better: candidates[0]?.ieee};
+  }
   sendStats(ieee: string, ms: number) {const since = Date.now() - ms, stats = {ok: 0, failed: 0}; for (const send of this.sends.get(ieee) ?? []) if (send.ts >= since) send.ok ? stats.ok++ : stats.failed++; return stats}
   healthOf(device: DeviceRow, parents = this.parents(), devices?: Map<string, DeviceRow>): Health {
     const all = devices ?? new Map(this.store.devices().map(row => [row.ieee, row])), now = Date.now(), prefs = this.prefs;
@@ -273,8 +289,16 @@ export class App extends EventEmitter {
     else if (!device.model && device.status === "accepted" && result.status !== "bad") {result.status = "warn"; result.reason = "Never finished joining: it hasn't said what it is."; result.fix = "start-again"}
     // heard, but what's sent to it mostly doesn't arrive: a one-way weak link, usually to the device it talks through
     else if (result.status === "ok" && result.online) {
-      const hour = this.sendStats(device.ieee, 3600e3), total = hour.ok + hour.failed, parent = parents.get(device.ieee);
-      if (hour.failed >= SEND_FAILS_WARN && hour.failed * 2 >= total) {result.status = "warn"; result.reason = `It's heard, but ${hour.failed} of ${total} messages to it in the last hour didn't get through. Usually its link${!parent ? "" : parent === stickIeee ? " to the adapter" : ` to ${all.get(parent)?.name ?? "its router"}`} is weak one way: move it to a plug nearer to it (Talks through, below).`; result.fix = "sends"}
+      const hour = this.sendStats(device.ieee, 3600e3), total = hour.ok + hour.failed;
+      if (hour.failed >= SEND_FAILS_WARN && hour.failed * 2 >= total) {
+        const advice = this.stuckAdvice(device, parents, all, stickIeee);
+        result.status = "warn"; result.fix = "sends"; result.unreachable = hour.ok === 0;
+        result.reason = `It's heard, but ${hour.failed} of ${total} messages to it in the last hour didn't get through.`;
+        if (advice.weakParent) {
+          result.stuckOn = advice.weakParent; result.better = advice.better;
+          result.reason += ` It's stuck talking through ${all.get(advice.weakParent)?.name} (weak). Switch that off at the wall for 5 minutes so it picks ${advice.better ? all.get(advice.better)?.name : "a stronger plug"}, then switch it back on.`;
+        } else result.reason += " Usually a link that's weak one way: put a plug nearer to it, or move it (Talks through, below).";
+      }
     }
     return result;
   }

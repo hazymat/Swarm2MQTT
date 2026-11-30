@@ -286,6 +286,15 @@ test("a device that's heard but mostly can't be reached is a warning, with the c
     const health = app.healthOf(app.store.device(plug.ieee)!);
     assert.equal(health.status, "warn"); assert.match(health.reason!, /7 of 11 messages/);
     assert.deepEqual((app.snapshot().devices as any[]).find(device => device.ieee === plug.ieee).sends, {ok: 4, failed: 7});
+    // stuck on a weak router with a stronger one about: name both and say what to do
+    const others = (app.snapshot().devices as any[]).filter(device => device.kind === "router" && device.ieee !== plug.ieee), sensor = (app.snapshot().devices as any[]).find(device => device.kind === "battery")!;
+    const weak = others[0], strong = others[1];
+    for (const ieee of [weak.ieee, strong.ieee, sensor.ieee]) {const other = app.store.device(ieee)!; other.last_seen = Date.now(); app.store.saveDevice(other)}
+    app.signals.set(weak.ieee, {rssi: -93, at: Date.now()}); app.signals.set(strong.ieee, {rssi: -50, at: Date.now()});
+    for (let i = 0; i < 8; i++) app.noteSend(sensor.ieee, false);
+    const stuck = app.healthOf(app.store.device(sensor.ieee)!, new Map([[sensor.ieee, weak.ieee]]));
+    assert.equal(stuck.stuckOn, weak.ieee); assert.equal(stuck.better, strong.ieee); assert.equal(stuck.unreachable, true);
+    assert.match(stuck.reason!, new RegExp(`stuck talking through ${weak.name} \\(weak\\)\\. Switch that off`));
     const first = app.log("warn", "same line", plug.ieee), second = app.log("warn", "same line", plug.ieee);
     assert.equal(first.id, second.id);
   } finally {await app.stop()}

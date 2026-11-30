@@ -106,6 +106,7 @@
   {:else if health.status !== "ok" && health.reason}
     <div class="callout" class:bad={health.status === "bad"}><span class="dot" style="background:{STATUS_COLOUR[health.status]}"></span><span class="t">{health.reason}</span>
       {#if health.fix === "show-parent"}<button class="pill" style="background:var(--peach)" onclick={() => view.open = health.cutOffBy}>Show {nameOf(health.cutOffBy)}</button>
+      {:else if health.fix === "sends" && health.stuckOn}<button class="pill" style="background:var(--peach)" onclick={() => view.open = health.stuckOn}>Show {nameOf(health.stuckOn)}</button>
       {:else if health.fix === "replaced-battery"}<button class="pill" style="background:var(--peach)" onclick={() => act("offlineAfter", {ieee: device.ieee, ms: null}).then(() => toast("Thanks. It'll show fine again once it reports.", null))}>I've replaced it</button>{/if}
     </div>
   {:else if health.reason}<div class="callout info"><span class="t">{health.reason}</span></div>{/if}
@@ -123,7 +124,8 @@
       <div class="acts"><button class="pill ghost" onclick={() => {const ieee = device.ieee, name = device.name; view.open = null; toast(`Starting ${name} again`, null, "info", () => act("startAgain", {ieee}).then(() => toast("Now reset it: hold its button until it blinks", null)).catch(() => {}))}}>Remove and add again</button></div>
     </div>{/if}
   {#if device.kind !== "router" && device.status === "accepted" && !stuck && (plugs.length || device.parent && device.parent !== snap.stickIeee)}
-    <div class="kv move"><span class="k">Talks through</span><span>{nameOfIeee(device.parent)}</span><select class="text" value="" onchange={event => {const via = event.currentTarget.value; event.currentTarget.value = ""; if (via) act("moveTo", {ieee: device.ieee, via}).catch(() => {})}}><option value="">Move it to…</option>{#if device.parent && device.parent !== snap.stickIeee}<option value={snap.stickIeee}>The adapter</option>{/if}{#each plugs as plug (plug.ieee)}<option value={plug.ieee}>{plug.name}</option>{/each}</select></div>
+    <div class="kv move"><span class="k">Talks through</span><span>{nameOfIeee(device.parent)}</span><select class="text" value="" disabled={health.unreachable} title={health.unreachable ? "Nothing gets through to it right now, so it wouldn't hear the request" : undefined} onchange={event => {const via = event.currentTarget.value; event.currentTarget.value = ""; if (via) act("moveTo", {ieee: device.ieee, via}).catch(() => {})}}><option value="">Move it to…</option>{#if device.parent && device.parent !== snap.stickIeee}<option value={snap.stickIeee}>The adapter</option>{/if}{#each plugs as plug (plug.ieee)}<option value={plug.ieee}>{plug.name}</option>{/each}</select></div>
+    {#if health.unreachable}<span class="muted small">Move it to can't work right now: nothing sent to it gets through, so it wouldn't hear the request.{health.stuckOn ? ` Switch ${nameOf(health.stuckOn)} off for 5 minutes instead.` : ""}</span>{/if}
   {/if}
   {#if !device.supported && device.controls.length}<div class="hint"><span class="t">We don't know this exact model, so these controls are our best guess from what it reports. Remove any that are wrong, or add others below.</span></div>{/if}
 
