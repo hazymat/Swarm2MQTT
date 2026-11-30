@@ -178,6 +178,7 @@ Plain-English timeline ("Kitchen sensor went quiet. Hall plug was switched off a
 ---
 
 ## 4. Automatic repairs (what replaces the buttons)
+- **Held changes:** after 3 failed sends in a row to a device (within 30 min), changes for it from MQTT or the page are merged (latest value per setting) and tried after 30 s, 1, 2, 4… up to 15 min, and early when it's heard (at most once per half the current wait). Shown as pending; the first success sends everything wanted and normal sending resumes. Logged once per 6 h per device.
 
 | Situation | What Swarm2MQTT does by itself | What the user sees |
 |---|---|---|

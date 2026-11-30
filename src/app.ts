@@ -28,6 +28,7 @@ const valueWords = (control: Control | undefined, value: unknown) => value === u
 const FORMAT_WORDS: Record<string, string> = {json: "one message", values: "one topic per value", both: "both"};
 const minutes = (ms?: number) => ms ? `${Math.round(ms / 60e3)} min` : "learnt";
 const listNames = (names: string[]) => names.length ? `${names.length} ${names.length === 1 ? "device" : "devices"}: ${names.slice(0, 4).join(", ")}${names.length > 4 ? ", …" : ""}` : "no devices";
+const HOLD_AFTER_FAILS = 3, HOLD_FIRST_MS = 30e3, HOLD_LONGEST_MS = 900e3; // when changes for a device are held, and how often they're tried
 const WEAK_LQI = 80, WEAK_RSSI = -85; // a hop below this is weak
 const SEND_FAILS_WARN = 6; // failed messages in an hour, at least half of those sent, before a device that's heard is called hard to reach
 const FIND_WAIT_MS = 600e3; // how long a sleeping device's Find it waits for it to wake
@@ -186,12 +187,12 @@ export class App extends EventEmitter {
 
   // a device that's known (model, controls) and sends readings has finished joining, whatever step the log last showed: no stuck card for a working device
   finishedByReporting(device: DeviceRow) {const report = this.joinWatch.reports.get(device.ieee); if (!report || report.outcome === "ready" || !device.model || !device.controls.length) return; this.joinWatch.step(device.ieee, "ready"); this.log("info", `${device.name} finished joining: it's sending its readings.`, device.ieee)}
-  onHeard(ieee: string) {this.retryJoin(ieee); this.woke(ieee); const device = this.store.device(ieee); if (!device) return; addGap(device, Date.now()); this.store.saveDevice(device); this.availabilityChanged(device)}
+  onHeard(ieee: string) {this.retryJoin(ieee); this.woke(ieee); this.heldHeard(ieee); const device = this.store.device(ieee); if (!device) return; addGap(device, Date.now()); this.store.saveDevice(device); this.availabilityChanged(device)}
   onState(ieee: string, values: Record<string, unknown>, lqi?: number, assumed = false) {
     const device = this.store.device(ieee);
     if (!device) return;
     if (lqi !== undefined) values = Object.assign({}, values, {linkquality: lqi});
-    if (!assumed) {this.woke(ieee); addGap(device, Date.now()); this.checkPending(ieee, values); this.finishedByReporting(device)} // a value assumed from a command we sent isn't the device being heard
+    if (!assumed) {this.woke(ieee); this.heldHeard(ieee); addGap(device, Date.now()); this.checkPending(ieee, values); this.finishedByReporting(device)} // a value assumed from a command we sent isn't the device being heard
     else {const list = this.pending.get(ieee); if (list) values = pick(values, Object.keys(values).filter(key => !list[key])); if (!Object.keys(values).length) return} // MQTT carries what the device confirmed, never what we hope
     Object.assign(device.state, values);
     this.store.saveDevice(device);
@@ -375,9 +376,41 @@ export class App extends EventEmitter {
   // because a message the device sent before it took the change can still arrive) > after WAIT_MS: set / set something else / not confirmed.
   // A matching value up to LATE_MS later still turns "not confirmed" into set. Nothing is ever shown as done on the strength of sending it.
   async setValues(ieee: string, values: Record<string, unknown>) {
-    const device = this.need(ieee), now = Date.now(), sleepy = device.kind === "battery";
+    const device = this.need(ieee), now = Date.now();
     for (const [key, wanted] of Object.entries(values)) this.track(ieee, key, {wanted, was: device.state[key], at: now, phase: "sending", step: device.controls.find(control => control.property === key)?.step});
     this.changed();
+    // messages to it keep failing: hold the latest wanted values and send them now and then, not once per request
+    if (this.held.has(ieee) || this.failing(ieee)) {this.hold(ieee, values); return}
+    await this.sendValues(ieee, values, now);
+  }
+  // A device that messages keep failing to reach: an automation asking again every few seconds would otherwise make
+  // hundreds of failed sends an hour, each one keeping the adapter busy retrying (enough to make it drop out). Requests
+  // are merged (the latest value of each setting wins) and sent after 30 s, 1, 2, 4… up to 15 minutes, and early
+  // when the device is heard. The first one that gets through sends everything wanted, and normal sending resumes.
+  held = new Map<string, {values: Record<string, unknown>; tries: number; timer?: NodeJS.Timeout; lastTry: number}>();
+  failing(ieee: string) {const last = (this.sends.get(ieee) ?? []).slice(-HOLD_AFTER_FAILS); return last.length === HOLD_AFTER_FAILS && last.every(send => !send.ok) && Date.now() - last[last.length - 1].ts < 1800e3}
+  hold(ieee: string, values: Record<string, unknown>) {
+    const entry = this.held.get(ieee) ?? {values: {}, tries: 0, lastTry: Date.now()}; // the last try is the send that just failed
+    Object.assign(entry.values, values);
+    if (!this.held.has(ieee)) {this.held.set(ieee, entry); const said = this.restLogged.get(`held ${ieee}`) ?? 0; if (Date.now() - said > 6 * 3600e3) {this.restLogged.set(`held ${ieee}`, Date.now()); this.log("info", `Messages to ${this.store.device(ieee)?.name ?? ieee} aren't getting through, so changes for it are held and sent now and then, latest value only, and tried again when it's next heard.`, ieee)}}
+    if (!entry.timer) entry.timer = setTimeout(() => this.flushHeld(ieee), Math.min(HOLD_LONGEST_MS, HOLD_FIRST_MS * 2 ** entry.tries));
+  }
+  async flushHeld(ieee: string) {
+    const entry = this.held.get(ieee); if (!entry) return;
+    clearTimeout(entry.timer); entry.timer = undefined; entry.lastTry = Date.now(); this.held.delete(ieee);
+    const values = entry.values, now = Date.now();
+    try {await this.sendValues(ieee, values, now)}
+    catch {
+      const newer = this.held.get(ieee); // asked again while that send was out: newer values win
+      const again: {values: Record<string, unknown>; tries: number; timer?: NodeJS.Timeout; lastTry: number} = {values: Object.assign({}, values, newer?.values), tries: entry.tries + 1, lastTry: entry.lastTry}; clearTimeout(newer?.timer);
+      this.held.set(ieee, again); for (const key of Object.keys(again.values)) {const device = this.store.device(ieee); this.track(ieee, key, {wanted: again.values[key], was: device?.state[key], at: now, phase: "sending"})}
+      again.timer = setTimeout(() => this.flushHeld(ieee), Math.min(HOLD_LONGEST_MS, HOLD_FIRST_MS * 2 ** again.tries)); this.changed();
+    }
+  }
+  // heard: worth trying early, but a device heard often (one that talks but can't hear) gets no more than one try per half its wait
+  heldHeard(ieee: string) {const entry = this.held.get(ieee); if (entry && Date.now() - entry.lastTry >= Math.max(20e3, Math.min(HOLD_LONGEST_MS, HOLD_FIRST_MS * 2 ** entry.tries) / 2)) this.flushHeld(ieee)}
+  async sendValues(ieee: string, values: Record<string, unknown>, now: number) {
+    const device = this.need(ieee), sleepy = device.kind === "battery";
     try {await this.requireRadio().set(ieee, values)}
     catch (error) {const message = translate(String((error as Error).message), device.name); for (const key of Object.keys(values)) this.track(ieee, key, {wanted: values[key], was: device.state[key], at: now, phase: "failed"}, SHOWN_MS); this.changed(); this.log("warn", message.text, ieee, String(error)); throw new Error(message.text)}
     for (const key of Object.keys(values)) {const entry = this.pending.get(ieee)?.[key]; if (entry?.at === now && entry.phase === "sending") this.track(ieee, key, Object.assign(entry, {phase: "waiting"}), sleepy ? WAIT_SLEEPY_MS : WAIT_MS, () => this.settle(ieee, key, now))}
@@ -741,6 +774,6 @@ export class App extends EventEmitter {
     for (const ts of times) {const current = new Map(this.store.linksAt(ts).links.map(link => [link.child, link.parent])); if (out.length === 0 && previous.size === 0) out.push(ts); else for (const [child, parent] of current) if (previous.get(child) !== parent) {out.push(ts); break} previous = current}
     return out;
   }
-  async stop() {await this.mqtt.stop(); await this.radio?.stop()}
+  async stop() {for (const entry of this.held.values()) clearTimeout(entry.timer); await this.mqtt.stop(); await this.radio?.stop()}
 }
 export function parseValue(text: string): unknown {try {return JSON.parse(text)} catch {return text}}

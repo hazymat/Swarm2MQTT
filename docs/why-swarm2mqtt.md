@@ -10,6 +10,7 @@ What Swarm2MQTT does that Zigbee2MQTT doesn't, or does for you where Zigbee2MQTT
 
 ## It tells you what's wrong, in plain words
 - **Adapter trouble you'd otherwise miss.** If the Zigbee adapter dropped out several times or for long while nobody was looking, Home says so next time you open it: how often, how long, which device it was busy with, and what helps. A single quick blip, or one you watched happen, isn't mentioned.
+- **Kind to the adapter when a device can't be reached.** Changes for a device that messages keep failing to reach are held and merged (latest value wins) and tried with growing gaps, so an automation that keeps asking can't flood the Zigbee adapter with failed sends.
 - **Which one is that?** Find it on a device's page makes it blink or beep for 15 seconds. A battery device that's asleep does it when it next wakes, and one that can't be reached says so.
 - **Errors in plain words**, each with what to try.
 - **A live "getting your network running" checklist** on Home while the adapter isn't up.

@@ -299,3 +299,24 @@ test("a device that's heard but mostly can't be reached is a warning, with the c
     assert.equal(first.id, second.id);
   } finally {await app.stop()}
 });
+
+test("a device messages keep failing to reach: repeated requests are held and merged, sent with backoff, the latest value once it gets through", async () => {
+  const app = new App(mkdtempSync(`${tmpdir()}/s2m-`), true);
+  await app.start();
+  try {
+    const plug = (app.snapshot().devices as any[]).find(device => device.kind === "router")!, radio = app.radio as any, sent: Record<string, unknown>[] = [];
+    let fail = true; radio.set = async (ieee: string, values: Record<string, unknown>) => {sent.push(values); if (fail) throw new Error("Delivery failed")};
+    for (let i = 0; i < 3; i++) app.noteSend(plug.ieee, false);
+    for (let i = 0; i < 20; i++) await app.setValues(plug.ieee, {state: i % 2 ? "ON" : "OFF", brightness: i});
+    assert.equal(sent.length, 0, "nothing sent per request while it's failing");
+    assert.deepEqual(app.held.get(plug.ieee)!.values, {state: "ON", brightness: 19}, "latest value of each wins");
+    assert.equal(app.pending.get(plug.ieee)!.brightness.wanted, 19, "the page shows what's wanted");
+    await app.flushHeld(plug.ieee);
+    assert.equal(sent.length, 1, "one try"); assert.equal(app.held.get(plug.ieee)!.tries, 1, "still held, waiting longer");
+    await app.setValues(plug.ieee, {brightness: 50}); assert.equal(sent.length, 1);
+    fail = false; app.noteSend(plug.ieee, true); app.held.get(plug.ieee)!.lastTry = 0; app.heldHeard(plug.ieee);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.deepEqual(sent[1], {state: "ON", brightness: 50}, "heard: everything wanted goes at once"); assert.equal(app.held.has(plug.ieee), false);
+    await app.setValues(plug.ieee, {brightness: 60}); assert.equal(sent.length, 3, "back to normal");
+  } finally {await app.stop()}
+});
