@@ -266,17 +266,17 @@ export class App extends EventEmitter {
   // else one named like it, e.g. both "3f_…", else the strongest), so the advice can name both
   stuckAdvice(device: DeviceRow, parents: Map<string, string>, all: Map<string, DeviceRow>, stickIeee?: string): {weakParent?: string; better?: string} {
     const history = this.store.linkHistory(device.ieee), parent = parents.get(device.ieee) ?? history[history.length - 1]?.parent;
-    if (!parent || parent === stickIeee || all.get(parent)?.kind !== "router") return {};
-    if (!this.isHeardLately(all.get(parent)!)) return {}; // that router has gone quiet, so the route on record is old: no advice about it
-    const lqi = history.filter(link => link.parent === parent).slice(-3).map(link => link.lqi).filter(value => value != null);
     const uplink = (ieee: string) => {const rssi = this.signals.get(ieee)?.rssi; return rssi ?? -100};
-    const weakHop = lqi.length > 0 && Math.max(...lqi) < WEAK_LQI, weakUp = uplink(parent) <= WEAK_RSSI;
-    if (!weakHop && !weakUp) return {};
     const used = new Set(history.map(link => link.parent)), prefix = device.name.split(/[_\s-]/)[0].toLowerCase();
-    const candidates = Array.from(all.values()).filter(other => other.kind === "router" && other.ieee !== parent && other.status === "accepted" && uplink(other.ieee) > WEAK_RSSI && !!other.last_seen && Date.now() - other.last_seen < 3600e3);
+    const candidates = Array.from(all.values()).filter(other => other.kind === "router" && other.ieee !== parent && other.status === "accepted" && uplink(other.ieee) > WEAK_RSSI && this.isHeardLately(other));
     const score = (other: DeviceRow) => (used.has(other.ieee) ? 1000 : 0) + (other.name.split(/[_\s-]/)[0].toLowerCase() === prefix ? 500 : 0) + uplink(other.ieee);
     candidates.sort((a, b) => score(b) - score(a));
-    return {weakParent: parent, better: candidates[0]?.ieee};
+    const better = candidates[0]?.ieee;
+    // the router on record: only named when it's still heard (else the route is old) and the link through it is weak
+    if (!parent || parent === stickIeee || all.get(parent)?.kind !== "router" || !this.isHeardLately(all.get(parent)!)) return {better};
+    const lqi = history.filter(link => link.parent === parent).slice(-3).map(link => link.lqi).filter(value => value != null);
+    const weakHop = lqi.length > 0 && Math.max(...lqi) < WEAK_LQI, weakUp = uplink(parent) <= WEAK_RSSI;
+    return weakHop || weakUp ? {weakParent: parent, better} : {better};
   }
   isHeardLately(device: DeviceRow) {return !!device.last_seen && Date.now() - device.last_seen < 3600e3}
   sendStats(ieee: string, ms: number) {const since = Date.now() - ms, stats = {ok: 0, failed: 0}; for (const send of this.sends.get(ieee) ?? []) if (send.ts >= since) send.ok ? stats.ok++ : stats.failed++; return stats}
@@ -295,10 +295,10 @@ export class App extends EventEmitter {
       const hour = this.sendStats(device.ieee, 3600e3), total = hour.ok + hour.failed;
       if (hour.failed >= SEND_FAILS_WARN && hour.failed * 2 >= total) {
         const advice = this.stuckAdvice(device, parents, all, stickIeee);
-        result.status = "warn"; result.fix = "sends"; result.unreachable = hour.ok === 0;
+        result.status = "warn"; result.fix = "sends"; result.unreachable = hour.ok === 0; result.better = advice.better;
         result.reason = `It's heard, but ${hour.failed} of ${total} messages to it in the last hour didn't get through.`;
         if (advice.weakParent) {
-          result.stuckOn = advice.weakParent; result.better = advice.better;
+          result.stuckOn = advice.weakParent;
           result.reason += ` It's stuck talking through ${all.get(advice.weakParent)?.name} (weak). Switch that off at the wall for 5 minutes so it picks ${advice.better ? all.get(advice.better)?.name : "a stronger plug"}, then switch it back on.`;
         } else result.reason += " Usually a link that's weak one way: put a plug nearer to it, or reset it and add it again through the nearest plug.";
       }

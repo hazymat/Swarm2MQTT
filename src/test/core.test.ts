@@ -295,7 +295,8 @@ test("a device that's heard but mostly can't be reached is a warning, with the c
     for (let i = 0; i < 8; i++) app.noteSend(sensor.ieee, false);
     const stuck = app.healthOf(app.store.device(sensor.ieee)!, new Map([[sensor.ieee, weak.ieee]]));
     const quietRow = app.store.device(weak.ieee)!; quietRow.last_seen = Date.now() - 8 * 3600e3; app.store.saveDevice(quietRow);
-    assert.equal(app.healthOf(app.store.device(sensor.ieee)!, new Map([[sensor.ieee, weak.ieee]])).stuckOn, undefined, "no advice about a router that's gone quiet");
+    const quiet = app.healthOf(app.store.device(sensor.ieee)!, new Map([[sensor.ieee, weak.ieee]]));
+    assert.equal(quiet.stuckOn, undefined, "no advice about a router that's gone quiet"); assert.equal(quiet.better, strong.ieee, "but still which plug to add it again through");
     quietRow.last_seen = Date.now(); app.store.saveDevice(quietRow);
     assert.equal(stuck.stuckOn, weak.ieee); assert.equal(stuck.better, strong.ieee); assert.equal(stuck.unreachable, true);
     assert.match(stuck.reason!, new RegExp(`stuck talking through ${weak.name} \\(weak\\)\\. Switch that off`));

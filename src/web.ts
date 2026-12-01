@@ -63,8 +63,8 @@ async function command(app: App, name: string, args: any): Promise<unknown> {
     case "accept": return app.accept(args.ieee);
     case "reject": return app.removeDevice(args.ieee, true);
     case "remove": return app.removeDevice(args.ieee);
-    // remove it everywhere, then open joining for it to come back fresh
-    case "startAgain": {const result = await app.removeDevice(args.ieee); await app.join(240); return result}
+    // remove it everywhere, then open joining for it to come back fresh, as itself: same name, topic and settings
+    case "startAgain": {const row = app.store.device(args.ieee); const result = await app.removeDevice(args.ieee); if (row) app.rejoinRows.set(row.ieee, row); await app.join(240); return result}
     case "join": return app.join(args.seconds, args.via);
     case "identify": return app.identify(String(args.ieee), Number(args.seconds ?? 15));
     case "joinAgain": return app.joinAgain(String(args.ieee));

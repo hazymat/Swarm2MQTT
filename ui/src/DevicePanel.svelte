@@ -110,6 +110,16 @@
       {:else if health.fix === "replaced-battery"}<button class="pill" style="background:var(--peach)" onclick={() => act("offlineAfter", {ieee: device.ieee, ms: null}).then(() => toast("Thanks. It'll show fine again once it reports.", null))}>I've replaced it</button>{/if}
     </div>
   {:else if health.reason}<div class="callout info"><span class="t">{health.reason}</span></div>{/if}
+  {#if health.fix === "sends" && health.unreachable && device.kind !== "router"}
+    <div class="box readd">
+      <h3>Reset and add again</h3>
+      <span class="small">Nothing gets through to it, so it can't be told to move. Starting it fresh puts it on a good route. It stays in your list and comes back as {device.name}, with the same name, topic and settings. Its own settings on the device (e.g. calibration) go back to factory.</span>
+      <ol class="small"><li>Press Reset and add again: joining opens{health.better ? ` through ${nameOf(health.better)}` : ""} for 4 minutes.</li><li>Reset it (usually hold its button until its light flashes).</li><li>Wait until it says it rejoined, then press Finish.</li></ol>
+      <button class="link" style="align-self:flex-start" aria-expanded={resetHelp} onclick={() => resetHelp = !resetHelp}>{resetHelp ? "Hide the steps" : "How do I reset mine?"}</button>
+      {#if resetHelp}<PairingHelp model={device.model ?? ""} title="Reset and pairing steps"/>{/if}
+      <div class="acts"><button class="pill primary" disabled={!snap.radio.up} onclick={() => act("join", {seconds: 240, via: health.better}).then(() => toast(`Joining is open${health.better ? ` through ${nameOf(health.better)}` : ""}. Now reset ${device.name}.`, null)).catch(() => {})}>Reset and add again</button></div>
+    </div>
+  {/if}
 
   {#if joinReport && joinReport.outcome !== "ready"}<JoinStatus report={joinReport}/>{/if}
   {#if stuck}
@@ -118,7 +128,7 @@
       <span class="muted small">Joined {dayClock(device.added_at)}{device.last_seen ? ` · last heard ${ago(device.last_seen, view.now)}` : device.rssi != null ? "" : " · never heard"}{device.rssi != null ? ` · ${device.rssi} dBm` : ""}</span>
       <div class="acts"><button class="pill primary" disabled={!snap.radio.up || joinReport?.outcome === "joining" && !joinReport?.failing} onclick={() => act("joinAgain", {ieee: device.ieee}).then(() => toast(`${device.name} answered`, null)).catch(() => {})}>{joinReport?.outcome === "joining" && !joinReport?.failing ? "Asking…" : "Try again now"}</button>{#if device.kind !== "router"}<span class="muted small">Press its button first to wake it.</span>{/if}</div>
       {#if device.kind !== "router"}<div class="kv move"><span class="k">Join again through</span><select class="text" value="" disabled={!snap.radio.up} onchange={event => {const via = event.currentTarget.value; event.currentTarget.value = ""; if (via) act("moveTo", {ieee: device.ieee, via}).catch(() => {})}}><option value="">Choose…</option>{#if device.parent && device.parent !== snap.stickIeee}<option value={snap.stickIeee}>The adapter</option>{/if}{#each plugs as plug (plug.ieee)}<option value={plug.ieee}>{plug.name}</option>{/each}</select></div>{/if}
-      <span class="muted small">If that doesn't work: Remove and add again takes it off the network and out of the adapter, then opens joining. Reset it (usually hold its button 5 to 10 seconds until it blinks) and it joins from scratch.</span>
+      <span class="muted small">If that doesn't work: Remove and add again takes it off the network and out of the adapter, then opens joining; it comes back with its name and settings. Reset it (usually hold its button 5 to 10 seconds until it blinks) and it joins from scratch.</span>
       <button class="link" style="align-self:flex-start" aria-expanded={resetHelp} onclick={() => resetHelp = !resetHelp}>{resetHelp ? "Hide the steps" : "How do I reset mine?"}</button>
       {#if resetHelp}<PairingHelp model={device.model ?? ""} title="Reset and pairing steps"/>{/if}
       <div class="acts"><button class="pill ghost" onclick={() => {const ieee = device.ieee, name = device.name; view.open = null; toast(`Starting ${name} again`, null, "info", () => act("startAgain", {ieee}).then(() => toast("Now reset it: hold its button until it blinks", null)).catch(() => {}))}}>Remove and add again</button></div>
@@ -251,6 +261,7 @@
   .panel{padding:16px;display:flex;flex-direction:column;gap:12px;container-type:inline-size;min-width:0}
   .top{display:flex}
   .ptop{display:flex;gap:14px;align-items:center}
+  .readd{display:flex;flex-direction:column;gap:8px}.readd ol{margin:0;padding-left:20px;line-height:1.5}
   .sends{margin:6px 0 0;color:var(--muted)}.sends b{font-weight:500;color:var(--text)}.sends b.badtext{color:var(--red)}
   .title{flex:1;min-width:0}
   .name{font-size:21px;font-weight:500;display:flex;align-items:center;gap:6px;text-align:left}
