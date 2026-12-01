@@ -89,6 +89,14 @@ Ezsp.prototype.ezspIncomingRouteRecordHandler = function (source: number, source
   return routeRecord.call(this, source, sourceEui, lastHopLqi, lastHopRssi, relayCount, relayList);
 };
 // the last device a message was sent to, so a drop-out can say what the adapter was busy with
+// The library answers each report from a device with a short "got it" message. To a device that messages keep failing to reach
+// (one that talks but can't hear, e.g. stuck on a weak router) each of those fails too, after the adapter's retries: a valve
+// reporting 70 times an hour made over 200 failed sends an hour. Those answers are skipped until something gets through again.
+const defaultResponse = LibraryDevice.prototype.sendDefaultResponse;
+LibraryDevice.prototype.sendDefaultResponse = function (this: any, ...args: unknown[]) {
+  if (current?.unreachable(this.ieeeAddr)) return Promise.resolve();
+  return defaultResponse.apply(this, args);
+};
 const sendUnicast = Ezsp.prototype.ezspSendUnicast;
 Ezsp.prototype.ezspSendUnicast = function (this: any) {
   try {const ieee = ieeeOf(arguments[1]); if (ieee && current) current.lastSend = {ieee, at: Date.now()}} catch {}
@@ -119,6 +127,7 @@ export class HerdsmanRadio extends Radio {
     this.rest.set(ieee, entry);
   }
   resting(ieee: string) {return (this.rest.get(ieee)?.until ?? 0) > Date.now()}
+  unreachable(ieee: string) {return (this.rest.get(ieee)?.fails ?? 0) >= REST_AFTER} // the last few messages to it all failed; only one getting through clears it
   heard(ieee: string) {const entry = this.rest.get(ieee); if (entry) entry.until = 0; this.emit("heard", ieee)}
   controller?: Controller;
   definitions = new Map<string, any>();

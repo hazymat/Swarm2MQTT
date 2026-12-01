@@ -267,6 +267,7 @@ export class App extends EventEmitter {
   stuckAdvice(device: DeviceRow, parents: Map<string, string>, all: Map<string, DeviceRow>, stickIeee?: string): {weakParent?: string; better?: string} {
     const history = this.store.linkHistory(device.ieee), parent = parents.get(device.ieee) ?? history[history.length - 1]?.parent;
     if (!parent || parent === stickIeee || all.get(parent)?.kind !== "router") return {};
+    if (!this.isHeardLately(all.get(parent)!)) return {}; // that router has gone quiet, so the route on record is old: no advice about it
     const lqi = history.filter(link => link.parent === parent).slice(-3).map(link => link.lqi).filter(value => value != null);
     const uplink = (ieee: string) => {const rssi = this.signals.get(ieee)?.rssi; return rssi ?? -100};
     const weakHop = lqi.length > 0 && Math.max(...lqi) < WEAK_LQI, weakUp = uplink(parent) <= WEAK_RSSI;
@@ -277,6 +278,7 @@ export class App extends EventEmitter {
     candidates.sort((a, b) => score(b) - score(a));
     return {weakParent: parent, better: candidates[0]?.ieee};
   }
+  isHeardLately(device: DeviceRow) {return !!device.last_seen && Date.now() - device.last_seen < 3600e3}
   sendStats(ieee: string, ms: number) {const since = Date.now() - ms, stats = {ok: 0, failed: 0}; for (const send of this.sends.get(ieee) ?? []) if (send.ts >= since) send.ok ? stats.ok++ : stats.failed++; return stats}
   healthOf(device: DeviceRow, parents = this.parents(), devices?: Map<string, DeviceRow>): Health {
     const all = devices ?? new Map(this.store.devices().map(row => [row.ieee, row])), now = Date.now(), prefs = this.prefs;
@@ -298,7 +300,7 @@ export class App extends EventEmitter {
         if (advice.weakParent) {
           result.stuckOn = advice.weakParent; result.better = advice.better;
           result.reason += ` It's stuck talking through ${all.get(advice.weakParent)?.name} (weak). Switch that off at the wall for 5 minutes so it picks ${advice.better ? all.get(advice.better)?.name : "a stronger plug"}, then switch it back on.`;
-        } else result.reason += " Usually a link that's weak one way: put a plug nearer to it, or move it (Talks through, below).";
+        } else result.reason += " Usually a link that's weak one way: put a plug nearer to it, or reset it and add it again through the nearest plug.";
       }
     }
     return result;

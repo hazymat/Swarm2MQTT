@@ -213,10 +213,11 @@ test("a device that stops answering gets a rest from background traffic, longer 
   await assert.rejects(radio.ping("0x1"), /rest/);
   radio.heard("0x1");
   assert.equal(radio.resting("0x1"), false, "hearing it ends the rest");
+  assert.equal(radio.unreachable("0x1"), true, "but it still can't be reached: no replies to its reports");
   const before = radio.rest.get("0x1")!.fails; radio.noteDelivery("0x1", false);
   assert.equal(radio.resting("0x1"), true, "heard but still unreachable: straight back to resting"); assert.equal(radio.rest.get("0x1")!.fails, before + 1, "and for longer"); assert.equal(rested.length, 1, "still said once");
   radio.noteDelivery("0x1", true);
-  assert.equal(radio.resting("0x1"), false, "an answer ends the rest"); assert.equal(radio.rest.get("0x1"), undefined, "and clears the count");
+  assert.equal(radio.resting("0x1"), false, "an answer ends the rest"); assert.equal(radio.rest.get("0x1"), undefined, "and clears the count"); assert.equal(radio.unreachable("0x1"), false);
 });
 
 test("library events also run the device's own setup, so private clusters (Sonoff TRVZB) are known before writing", async () => {
@@ -293,6 +294,9 @@ test("a device that's heard but mostly can't be reached is a warning, with the c
     app.signals.set(weak.ieee, {rssi: -93, at: Date.now()}); app.signals.set(strong.ieee, {rssi: -50, at: Date.now()});
     for (let i = 0; i < 8; i++) app.noteSend(sensor.ieee, false);
     const stuck = app.healthOf(app.store.device(sensor.ieee)!, new Map([[sensor.ieee, weak.ieee]]));
+    const quietRow = app.store.device(weak.ieee)!; quietRow.last_seen = Date.now() - 8 * 3600e3; app.store.saveDevice(quietRow);
+    assert.equal(app.healthOf(app.store.device(sensor.ieee)!, new Map([[sensor.ieee, weak.ieee]])).stuckOn, undefined, "no advice about a router that's gone quiet");
+    quietRow.last_seen = Date.now(); app.store.saveDevice(quietRow);
     assert.equal(stuck.stuckOn, weak.ieee); assert.equal(stuck.better, strong.ieee); assert.equal(stuck.unreachable, true);
     assert.match(stuck.reason!, new RegExp(`stuck talking through ${weak.name} \\(weak\\)\\. Switch that off`));
     const first = app.log("warn", "same line", plug.ieee), second = app.log("warn", "same line", plug.ieee);
