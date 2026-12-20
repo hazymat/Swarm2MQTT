@@ -38,6 +38,7 @@ const DEFAULT_PREFS: Prefs = {batteryLeadDays: 21, batteryPercent: 10, stats: fa
 export type Op = {op: "device"; ieee: string; fields: Partial<DeviceRow>} | {op: "setting"; key: string; value: unknown} | {op: "group"; group: GroupRow | null; id: number} | {op: "scene"; scene: any; id: number} | {op: "bind"; from: string; to: string; remove: boolean} | {op: "rejoin"; row: DeviceRow} | {op: "remove"; ieee: string} | {op: "values"; ieee: string; values: Record<string, unknown>} | {op: "reporting"; ieee: string; level: ReportLevel};
 
 export const slug = (name: string) => name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "device";
+export const isEventKey = (key: string) => key === "action" || key === "click" || key.startsWith("action_");
 const pick = <T extends object>(source: T, keys: (keyof T)[]) => {const out: Partial<T> = {}; for (const key of keys) out[key] = structuredClone(source[key]); return out};
 
 export class App extends EventEmitter {
@@ -195,9 +196,11 @@ export class App extends EventEmitter {
     if (!assumed) {this.woke(ieee); this.heldHeard(ieee); addGap(device, Date.now()); this.checkPending(ieee, values); this.finishedByReporting(device)} // a value assumed from a command we sent isn't the device being heard
     else {const list = this.pending.get(ieee); if (list) values = pick(values, Object.keys(values).filter(key => !list[key])); if (!Object.keys(values).length) return} // MQTT carries what the device confirmed, never what we hope
     Object.assign(device.state, values);
+    const message = Object.assign({}, device.state); // button presses go out once, in the message they arrived in, never again with later readings (as Zigbee2MQTT)
+    for (const key of Object.keys(device.state)) if (isEventKey(key)) {delete device.state[key]; if (!(key in values)) delete message[key]}
     this.store.saveDevice(device);
     this.store.record(ieee, values);
-    this.mqtt.device(device, device.state);
+    this.mqtt.device(device, message);
     this.availabilityChanged(device);
     this.emit("state", ieee, values);
     this.changed();

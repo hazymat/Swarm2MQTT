@@ -325,3 +325,14 @@ test("a device messages keep failing to reach: repeated requests are held and me
     await app.setValues(plug.ieee, {brightness: 60}); assert.equal(sent.length, 3, "back to normal");
   } finally {await app.stop()}
 });
+
+test("a button press goes out once: later check-ins don't repeat the old action", () => {
+  const app = new App(mkdtempSync(`${tmpdir()}/s2m-`), true), published: Record<string, unknown>[] = [];
+  app.store.saveDevice(row({ieee: "0xknob", name: "Knob", topic: "knob", state: {action: "toggle", battery: 90}}));
+  app.mqtt.device = (_device: DeviceRow, values: Record<string, unknown>) => {published.push(structuredClone(values))};
+  app.onState("0xknob", {action: "rotate_right", action_step_size: 12});
+  app.onState("0xknob", {battery: 89});
+  assert.deepEqual(published[0], {battery: 90, action: "rotate_right", action_step_size: 12});
+  assert.deepEqual(published[1], {battery: 89}, "a battery check-in carries no old press");
+  assert.equal("action" in app.store.device("0xknob")!.state, false, "presses aren't kept as state");
+});
